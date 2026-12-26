@@ -4,6 +4,7 @@ import {
   ApiError,
   askMatchQuestion,
   fetchBalls,
+  fetchCatchup,
   fetchChatHistory,
   fetchLeaderboard,
   fetchMatches,
@@ -84,10 +85,17 @@ export function App() {
     latestBall,
     match,
     lastUpdatedAt,
+    catchupSince,
+    clearCatchup,
     leaderboard,
     chatMessages,
     setInitialData,
   } = useMatchSocket(MATCH_ID);
+
+  const [catchupSummary, setCatchupSummary] = useState<{
+    summary: string;
+    missedBalls: number;
+  } | null>(null);
 
   const [activeTab, setActiveTab] = useState<TabId>('live');
   const [initialLoading, setInitialLoading] = useState(true);
@@ -164,6 +172,21 @@ export function App() {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    if (catchupSince === null) return;
+    let cancelled = false;
+    fetchCatchup(MATCH_ID, catchupSince)
+      .then((res) => {
+        if (!cancelled && res.missedBalls >= 6) {
+          setCatchupSummary({ summary: res.summary, missedBalls: res.missedBalls });
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [catchupSince]);
 
   useEffect(() => {
     if (!('serviceWorker' in navigator) || !('PushManager' in window)) return;
@@ -534,6 +557,36 @@ export function App() {
       </nav>
 
       <main>
+        {catchupSummary && (
+          <section
+            className="panel"
+            style={{ paddingBottom: 0 }}
+            role="region"
+            aria-label="Catch me up summary"
+          >
+            <div className="card stack" style={{ borderColor: '#38bdf8' }}>
+              <div className="score-header-row" style={{ marginBottom: 0 }}>
+                <h2 className="panel-heading" style={{ margin: 0 }}>
+                  Catch Me Up ({catchupSummary.missedBalls} balls missed)
+                </h2>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    setCatchupSummary(null);
+                    clearCatchup();
+                  }}
+                  aria-label="Dismiss catch me up summary"
+                >
+                  Dismiss
+                </button>
+              </div>
+              <p className="ball-commentary" style={{ margin: 0 }}>
+                {catchupSummary.summary}
+              </p>
+            </div>
+          </section>
+        )}
         {activeTab === 'live' && (
           <section
             id="panel-live"

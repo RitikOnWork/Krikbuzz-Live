@@ -1,6 +1,7 @@
 import type {
   AuthResponse,
   BallRecord,
+  CatchupResponse,
   ChatMessage,
   LeaderboardEntry,
   MatchSummary,
@@ -192,4 +193,10 @@ export async function unsubscribeWicketPush(token: string, endpoint: string): Pr
     headers: { Authorization: `Bearer ${token}` },
     body: JSON.stringify({ endpoint }),
   });
+}
+
+export async function fetchCatchup(matchId: string, since: number): Promise<CatchupResponse> {
+  return requestJson<CatchupResponse>(
+    `/api/matches/${encodeURIComponent(matchId)}/catchup?since=${since}`,
+  );
 }

@@ -187,6 +187,15 @@ export const AskBodySchema = z.object({
 });
 export type AskBody = z.infer<typeof AskBodySchema>;
 
+export const CatchupResponseSchema = z.object({
+  summary: z.string(),
+  missedBalls: z.number().int(),
+  fromSeq: z.number().int(),
+  toSeq: z.number().int(),
+  cached: z.boolean(),
+});
+export type CatchupResponse = z.infer<typeof CatchupResponseSchema>;
+
 export type WsEvent =
   | {
       type: 'ball';

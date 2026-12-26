@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { AskBodySchema, BallInputSchema, ChatBodySchema, PredictionBodySchema, type ChatMessage } from '@krikbuzz/shared';
 import { answerMatchQuestion, checkAskRateLimit } from '../ai/ask.js';
+import { generateCatchup } from '../ai/catchup.js';
 import { moderateChatMessage, sanitizeChatText } from '../chat/moderation.js';
 import { checkChatRateLimit } from '../chat/rateLimit.js';
 import { pool } from '../db/pool.js';
@@ -9,6 +10,7 @@ import { createInitialMatchState } from '../engine/cricket.js';
 import { ingestBall, toBallRecord, toMatchSummary } from '../engine/ingest.js';
 import { getLeaderboard, getNextPredictableOver } from '../engine/predictions.js';
 import { AppError } from '../lib/errors.js';
+import { checkSlidingWindowRateLimit } from '../lib/rateLimiter.js';
 import { requireAdmin, requireAuth } from '../middleware/auth.js';
 import { broadcastMatchEvent } from '../ws/hub.js';
 
@@ -346,6 +348,39 @@ matchesRouter.post('/:id/ask', requireAuth, async (req, res, next) => {
 
     const answer = await answerMatchQuestion(id, parsed.question);
     res.status(200).json({ answer });
+  } catch (err) {
+    next(err);
+  }
+});
+
+const CatchupQuerySchema = z.object({
+  since: z.coerce.number().int().min(0),
+});
+
+matchesRouter.get('/:id/catchup', async (req, res, next) => {
+  try {
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const { since } = CatchupQuerySchema.parse(req.query);
+
+    const rl = await checkSlidingWindowRateLimit(
+      'catchup',
+      req.ip || 'anonymous',
+      20,
+      60_000,
+    );
+    if (!rl.allowed) {
+      if (rl.retryAfterSec) {
+        res.setHeader('Retry-After', String(rl.retryAfterSec));
+      }
+      throw new AppError(429, 'RATE_LIMITED', 'Too many catchup requests, please try again shortly.');
+    }
+
+    const result = await generateCatchup(id, since);
+    if (!result) {
+      throw new AppError(404, 'MATCH_NOT_FOUND', `Match '${id}' not found`);
+    }
+
+    res.status(200).json(result);
   } catch (err) {
     next(err);
   }
