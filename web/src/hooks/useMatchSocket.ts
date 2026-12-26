@@ -14,22 +14,59 @@ export interface UseMatchSocketResult {
   balls: BallRecord[];
   latestBall: BallRecord | null;
   match: MatchSummary | null;
+  lastUpdatedAt: string | null;
   leaderboard: LeaderboardEntry[];
   chatMessages: ChatMessage[];
   setInitialData: (data: {
     match?: MatchSummary | null;
+    balls?: BallRecord[];
     leaderboard?: LeaderboardEntry[];
     chatMessages?: ChatMessage[];
   }) => void;
 }
 
+interface CachedScorecard {
+  match: MatchSummary | null;
+  balls: BallRecord[];
+  updatedAt: string;
+}
+
+function loadCachedScorecard(matchId: string): CachedScorecard | null {
+  try {
+    const raw = localStorage.getItem(`krikbuzz_last_scorecard_${matchId}`);
+    if (!raw) return null;
+    return JSON.parse(raw) as CachedScorecard;
+  } catch {
+    return null;
+  }
+}
+
+function saveCachedScorecard(matchId: string, match: MatchSummary | null, balls: BallRecord[]): string {
+  const updatedAt = new Date().toISOString();
+  try {
+    localStorage.setItem(
+      `krikbuzz_last_scorecard_${matchId}`,
+      JSON.stringify({ match, balls: balls.slice(0, 20), updatedAt }),
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
+  return updatedAt;
+}
+
 export function useMatchSocket(matchId: string): UseMatchSocketResult {
+  const initialCache = loadCachedScorecard(matchId);
   const [status, setStatus] = useState<ConnectionStatus>(() =>
     typeof navigator !== 'undefined' && !navigator.onLine ? 'Offline' : 'Reconnecting',
   );
-  const [balls, setBalls] = useState<BallRecord[]>([]);
-  const [latestBall, setLatestBall] = useState<BallRecord | null>(null);
-  const [match, setMatch] = useState<MatchSummary | null>(null);
+  const [balls, setBalls] = useState<BallRecord[]>(() => initialCache?.balls ?? []);
+  const [latestBall, setLatestBall] = useState<BallRecord | null>(
+    () => initialCache?.balls[0] ?? null,
+  );
+  const [match, setMatch] = useState<MatchSummary | null>(() => initialCache?.match ?? null);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(
+    () => initialCache?.updatedAt ?? null,
+  );
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
 
@@ -43,8 +80,6 @@ export function useMatchSocket(matchId: string): UseMatchSocketResult {
     let unmounted = false;
     lastSeqRef.current = 0;
     seenSeqsRef.current.clear();
-    setBalls([]);
-    setLatestBall(null);
 
     const clearRetry = () => {
       if (retryTimerRef.current !== null) {
@@ -100,7 +135,9 @@ export function useMatchSocket(matchId: string): UseMatchSocketResult {
           setBalls((prev) => {
             const next = [...prev, msg.ball];
             next.sort((a, b) => b.seq - a.seq);
-            return next.slice(0, 120);
+            const sliced = next.slice(0, 120);
+            setLastUpdatedAt(saveCachedScorecard(matchId, match, sliced));
+            return sliced;
           });
         } else if (msg.type === 'commentary') {
           setBalls((prev) =>
@@ -108,6 +145,7 @@ export function useMatchSocket(matchId: string): UseMatchSocketResult {
           );
         } else if (msg.type === 'score') {
           setMatch(msg.match);
+          setLastUpdatedAt(saveCachedScorecard(matchId, msg.match, balls));
         } else if (msg.type === 'leaderboard') {
           setLeaderboard(msg.entries);
         } else if (msg.type === 'chat') {
@@ -166,10 +204,23 @@ export function useMatchSocket(matchId: string): UseMatchSocketResult {
 
   const setInitialData = (data: {
     match?: MatchSummary | null;
+    balls?: BallRecord[];
     leaderboard?: LeaderboardEntry[];
     chatMessages?: ChatMessage[];
   }) => {
-    if (data.match !== undefined) setMatch(data.match);
+    if (data.match !== undefined) {
+      setMatch(data.match);
+      setLastUpdatedAt(saveCachedScorecard(matchId, data.match, data.balls ?? balls));
+    }
+    if (data.balls !== undefined && data.balls.length > 0) {
+      const sorted = [...data.balls].sort((a, b) => b.seq - a.seq);
+      for (const b of sorted) {
+        seenSeqsRef.current.add(b.seq);
+        if (b.seq > lastSeqRef.current) lastSeqRef.current = b.seq;
+      }
+      setBalls(sorted.slice(0, 120));
+      setLatestBall(sorted[0] ?? null);
+    }
     if (data.leaderboard !== undefined) setLeaderboard(data.leaderboard);
     if (data.chatMessages !== undefined) setChatMessages(data.chatMessages);
   };
@@ -179,6 +230,7 @@ export function useMatchSocket(matchId: string): UseMatchSocketResult {
     balls,
     latestBall,
     match,
+    lastUpdatedAt,
     leaderboard,
     chatMessages,
     setInitialData,

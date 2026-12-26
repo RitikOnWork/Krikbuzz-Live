@@ -50,6 +50,7 @@ export function App() {
     balls,
     latestBall,
     match,
+    lastUpdatedAt,
     leaderboard,
     chatMessages,
     setInitialData,
@@ -95,7 +96,7 @@ export function App() {
       setInitialLoading(true);
       setInitialError(null);
       try {
-        const [matches, lb, chat] = await Promise.all([
+        const [matches, lb, chat, initialBalls] = await Promise.all([
           fetchMatches(),
           fetchLeaderboard(MATCH_ID),
           fetchChatHistory(MATCH_ID),
@@ -105,6 +106,7 @@ export function App() {
         const demoMatch = matches.find((m) => m.id === MATCH_ID) ?? matches[0] ?? null;
         setInitialData({
           match: demoMatch,
+          balls: initialBalls,
           leaderboard: lb,
           chatMessages: chat,
         });
@@ -351,6 +353,12 @@ export function App() {
           </div>
         </div>
         {match?.result && <p className="score-result">{match.result}</p>}
+        {status === 'Offline' && lastUpdatedAt && (
+          <p className="ball-meta" data-testid="offline-last-updated">
+            Offline cached scorecard — Last updated:{' '}
+            {new Date(lastUpdatedAt).toLocaleTimeString()}
+          </p>
+        )}
 
         {/* Screen-reader live region ONLY for latest ball and wickets */}
         <div className="sr-only" aria-live="polite" aria-atomic="true">
