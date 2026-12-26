@@ -140,6 +140,25 @@ export const ApiErrorSchema = z.object({
 });
 export type ApiErrorResponse = z.infer<typeof ApiErrorSchema>;
 
+export const PredictionBucketSchema = z.enum(['0-5', '6-10', '11+']);
+export type PredictionBucket = z.infer<typeof PredictionBucketSchema>;
+
+export const PredictionBodySchema = z.object({
+  innings: z.number().int().min(1).max(2),
+  over: z.number().int().min(1).max(20),
+  bucket: PredictionBucketSchema,
+});
+export type PredictionBody = z.infer<typeof PredictionBodySchema>;
+
+export const LeaderboardEntrySchema = z.object({
+  rank: z.number().int(),
+  userId: z.string().uuid(),
+  name: z.string(),
+  points: z.number().int(),
+  correctCount: z.number().int(),
+});
+export type LeaderboardEntry = z.infer<typeof LeaderboardEntrySchema>;
+
 export type WsEvent =
   | {
       type: 'ball';
@@ -177,9 +196,5 @@ export type WsEvent =
       type: 'leaderboard';
       matchId: string;
       serverTs: number;
-      entries: Array<{
-        userId: string;
-        name: string;
-        points: number;
-      }>;
+      entries: LeaderboardEntry[];
     };

@@ -3,6 +3,7 @@ import { pool } from '../db/pool.js';
 import { AppError } from '../lib/errors.js';
 import { broadcastMatchEvent } from '../ws/hub.js';
 import { applyBall, createInitialMatchState, generateRandomBallInput } from './cricket.js';
+import { getLeaderboard, scoreOverPredictions } from './predictions.js';
 
 const matchQueues = new Map<string, Promise<unknown>>();
 
@@ -260,6 +261,21 @@ export function ingestBall(
         ],
       );
 
+      const overCompleted = appliedBall.isLegal && nextState.ballsInOver === 0;
+      const inningsEnded =
+        nextState.status === 'innings_break' || nextState.status === 'completed';
+      const shouldScoreOver = overCompleted || inningsEnded;
+
+      if (shouldScoreOver) {
+        await scoreOverPredictions(
+          matchId,
+          appliedBall.gameNo,
+          appliedBall.innings,
+          appliedBall.over,
+          client,
+        );
+      }
+
       await client.query('COMMIT');
 
       const match = toMatchSummary(updatedMatchRes.rows[0]);
@@ -280,6 +296,16 @@ export function ingestBall(
         serverTs,
         match,
       });
+
+      if (shouldScoreOver) {
+        const entries = await getLeaderboard(matchId);
+        broadcastMatchEvent(matchId, {
+          type: 'leaderboard',
+          matchId,
+          serverTs: Date.now(),
+          entries,
+        });
+      }
 
       return {
         match,
