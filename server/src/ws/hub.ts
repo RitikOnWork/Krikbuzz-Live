@@ -57,6 +57,10 @@ function sendWithBackpressure(client: ClientState, payload: string): boolean {
   return true;
 }
 
+export function getMatchClientCount(matchId: string): number {
+  return matchClients.get(matchId)?.size ?? 0;
+}
+
 export function serializeBallEvent(matchId: string, ball: BallRecord, serverTs = Date.now()): string {
   const event: WsEvent = {
     type: 'ball',

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { BallInputSchema, ChatBodySchema, PredictionBodySchema, type ChatMessage } from '@krikbuzz/shared';
+import { AskBodySchema, BallInputSchema, ChatBodySchema, PredictionBodySchema, type ChatMessage } from '@krikbuzz/shared';
+import { answerMatchQuestion, checkAskRateLimit } from '../ai/ask.js';
 import { moderateChatMessage, sanitizeChatText } from '../chat/moderation.js';
 import { checkChatRateLimit } from '../chat/rateLimit.js';
 import { pool } from '../db/pool.js';
@@ -316,6 +317,35 @@ matchesRouter.post('/:id/chat', requireAuth, async (req, res, next) => {
     });
 
     res.status(201).json({ message });
+  } catch (err) {
+    next(err);
+  }
+});
+
+matchesRouter.post('/:id/ask', requireAuth, async (req, res, next) => {
+  try {
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const parsed = AskBodySchema.parse(req.body);
+
+    const matchExists = await pool.query('SELECT 1 FROM matches WHERE id = $1', [id]);
+    if (!matchExists.rowCount) {
+      throw new AppError(404, 'MATCH_NOT_FOUND', `Match '${id}' not found`);
+    }
+
+    const rl = checkAskRateLimit(req.user!.sub);
+    if (!rl.allowed) {
+      if (rl.retryAfterSec) {
+        res.setHeader('Retry-After', String(rl.retryAfterSec));
+      }
+      throw new AppError(
+        429,
+        'RATE_LIMITED',
+        'Too many Ask requests, please try again shortly.',
+      );
+    }
+
+    const answer = await answerMatchQuestion(id, parsed.question);
+    res.status(200).json({ answer });
   } catch (err) {
     next(err);
   }

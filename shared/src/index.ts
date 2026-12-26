@@ -178,6 +178,15 @@ export const ChatMessageSchema = z.object({
 });
 export type ChatMessage = z.infer<typeof ChatMessageSchema>;
 
+export const AskBodySchema = z.object({
+  question: z
+    .string()
+    .trim()
+    .min(1, 'Question cannot be empty')
+    .max(300, 'Question must be at most 300 characters'),
+});
+export type AskBody = z.infer<typeof AskBodySchema>;
+
 export type WsEvent =
   | {
       type: 'ball';
@@ -190,7 +199,7 @@ export type WsEvent =
       type: 'commentary';
       matchId: string;
       seq: number;
-      commentary: string;
+      text: string;
       serverTs: number;
     }
   | {
