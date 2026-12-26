@@ -20,7 +20,10 @@ export const env = {
   jwtSecret: requireEnv('JWT_SECRET'),
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
   adminEmail: process.env.ADMIN_EMAIL || 'admin@krikbuzz.live',
-  adminPassword: process.env.ADMIN_PASSWORD || 'AdminPassword123!',
+  adminPassword:
+    process.env.NODE_ENV === 'production'
+      ? requireEnv('ADMIN_PASSWORD')
+      : process.env.ADMIN_PASSWORD || 'AdminPassword123!',
   adminName: process.env.ADMIN_NAME || 'Admin',
   geminiApiKey: process.env.GEMINI_API_KEY || '',
   geminiModel: process.env.GEMINI_MODEL || 'gemini-2.0-flash',

@@ -253,6 +253,7 @@ export async function answerMatchQuestion(matchId: string, question: string): Pr
       if (!nameQuery) {
         return 'Please specify a player name from the current match.';
       }
+      const escapedName = nameQuery.replace(/[\\%_]/g, '\\$&');
       const batRes = await pool.query<{
         batsman: string;
         runs: number;
@@ -267,10 +268,10 @@ export async function answerMatchQuestion(matchId: string, question: string): Pr
            COUNT(*) FILTER (WHERE runs_batter = 4)::int AS fours,
            COUNT(*) FILTER (WHERE runs_batter = 6)::int AS sixes
          FROM balls
-         WHERE match_id = $1 AND game_no = $2 AND LOWER(batsman) LIKE LOWER($3)
+         WHERE match_id = $1 AND game_no = $2 AND LOWER(batsman) LIKE LOWER($3) ESCAPE '\\'
          GROUP BY batsman
          LIMIT 1`,
-        [matchId, gameNo, `%${nameQuery}%`],
+        [matchId, gameNo, `%${escapedName}%`],
       );
       const bat = batRes.rows[0];
       if (bat) {
@@ -289,10 +290,10 @@ export async function answerMatchQuestion(matchId: string, question: string): Pr
            COALESCE(SUM(CASE WHEN extra_type IN ('bye', 'legbye') THEN 0 ELSE total_runs END), 0)::int AS runs_conceded,
            COUNT(*) FILTER (WHERE is_legal)::int AS legal_balls
          FROM balls
-         WHERE match_id = $1 AND game_no = $2 AND LOWER(bowler) LIKE LOWER($3)
+         WHERE match_id = $1 AND game_no = $2 AND LOWER(bowler) LIKE LOWER($3) ESCAPE '\\'
          GROUP BY bowler
          LIMIT 1`,
-        [matchId, gameNo, `%${nameQuery}%`],
+        [matchId, gameNo, `%${escapedName}%`],
       );
       const bowl = bowlRes.rows[0];
       if (bowl) {

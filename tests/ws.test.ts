@@ -50,8 +50,8 @@ describe('WebSocket No-Gap Reconnect Integration', () => {
   });
 
   afterAll(async () => {
-    await closeHub();
-    await new Promise<void>((resolve) => server.close(() => resolve()));
+    if (closeHub) await closeHub();
+    if (server) await new Promise<void>((resolve) => server.close(() => resolve()));
     await pool.end();
   });
 

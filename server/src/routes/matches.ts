@@ -269,7 +269,7 @@ matchesRouter.post('/:id/chat', requireAuth, async (req, res, next) => {
     }
 
     const user = req.user!;
-    const rl = await checkChatRateLimit(user.sub);
+    const rl = await checkChatRateLimit(`${id}:${user.sub}`);
     if (!rl.allowed) {
       if (rl.retryAfterSec) {
         res.setHeader('Retry-After', String(rl.retryAfterSec));

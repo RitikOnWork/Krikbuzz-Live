@@ -72,6 +72,8 @@ export function useMatchSocket(matchId: string): UseMatchSocketResult {
 
   const lastSeqRef = useRef(0);
   const seenSeqsRef = useRef<Set<number>>(new Set());
+  const matchRef = useRef<MatchSummary | null>(initialCache?.match ?? null);
+  const ballsRef = useRef<BallRecord[]>(initialCache?.balls ?? []);
   const retryAttemptRef = useRef(0);
   const retryTimerRef = useRef<number | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
@@ -136,16 +138,22 @@ export function useMatchSocket(matchId: string): UseMatchSocketResult {
             const next = [...prev, msg.ball];
             next.sort((a, b) => b.seq - a.seq);
             const sliced = next.slice(0, 120);
-            setLastUpdatedAt(saveCachedScorecard(matchId, match, sliced));
+            ballsRef.current = sliced;
+            setLastUpdatedAt(saveCachedScorecard(matchId, matchRef.current, sliced));
             return sliced;
           });
         } else if (msg.type === 'commentary') {
-          setBalls((prev) =>
-            prev.map((b) => (b.seq === msg.seq ? { ...b, commentary: msg.text } : b)),
-          );
+          setBalls((prev) => {
+            const updated = prev.map((b) =>
+              b.seq === msg.seq ? { ...b, commentary: msg.text } : b,
+            );
+            ballsRef.current = updated;
+            return updated;
+          });
         } else if (msg.type === 'score') {
+          matchRef.current = msg.match;
           setMatch(msg.match);
-          setLastUpdatedAt(saveCachedScorecard(matchId, msg.match, balls));
+          setLastUpdatedAt(saveCachedScorecard(matchId, msg.match, ballsRef.current));
         } else if (msg.type === 'leaderboard') {
           setLeaderboard(msg.entries);
         } else if (msg.type === 'chat') {
@@ -208,18 +216,21 @@ export function useMatchSocket(matchId: string): UseMatchSocketResult {
     leaderboard?: LeaderboardEntry[];
     chatMessages?: ChatMessage[];
   }) => {
-    if (data.match !== undefined) {
-      setMatch(data.match);
-      setLastUpdatedAt(saveCachedScorecard(matchId, data.match, data.balls ?? balls));
-    }
     if (data.balls !== undefined && data.balls.length > 0) {
       const sorted = [...data.balls].sort((a, b) => b.seq - a.seq);
       for (const b of sorted) {
         seenSeqsRef.current.add(b.seq);
         if (b.seq > lastSeqRef.current) lastSeqRef.current = b.seq;
       }
-      setBalls(sorted.slice(0, 120));
-      setLatestBall(sorted[0] ?? null);
+      const sliced = sorted.slice(0, 120);
+      ballsRef.current = sliced;
+      setBalls(sliced);
+      setLatestBall(sliced[0] ?? null);
+    }
+    if (data.match !== undefined) {
+      matchRef.current = data.match;
+      setMatch(data.match);
+      setLastUpdatedAt(saveCachedScorecard(matchId, data.match, ballsRef.current));
     }
     if (data.leaderboard !== undefined) setLeaderboard(data.leaderboard);
     if (data.chatMessages !== undefined) setChatMessages(data.chatMessages);
