@@ -168,3 +168,28 @@ export async function askMatchQuestion(
   );
   return data.answer;
 }
+
+export async function fetchVapidPublicKey(): Promise<string | null> {
+  const data = await requestJson<{ publicKey: string | null }>('/api/push/vapid-public-key');
+  return data.publicKey;
+}
+
+export async function subscribeWicketPush(
+  matchId: string,
+  token: string,
+  subscription: PushSubscriptionJSON,
+): Promise<void> {
+  await requestJson('/api/push/subscribe', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ matchId, subscription }),
+  });
+}
+
+export async function unsubscribeWicketPush(token: string, endpoint: string): Promise<void> {
+  await requestJson('/api/push/unsubscribe', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ endpoint }),
+  });
+}

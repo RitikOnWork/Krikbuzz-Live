@@ -3,6 +3,7 @@ import { pool } from '../db/pool.js';
 import { enqueueCommentary } from '../ai/commentary.js';
 import { generateInningsSummary } from '../ai/summary.js';
 import { AppError } from '../lib/errors.js';
+import { sendWicketPushNotifications } from '../push/webPush.js';
 import { broadcastMatchEvent } from '../ws/hub.js';
 import { applyBall, createInitialMatchState, generateRandomBallInput } from './cricket.js';
 import { getLeaderboard, scoreOverPredictions } from './predictions.js';
@@ -309,8 +310,13 @@ export function ingestBall(
         });
       }
 
-      // Non-blocking AI commentary & innings summary after commit and broadcast.
+      // Non-blocking AI commentary, innings summary & wicket push after commit and broadcast.
       enqueueCommentary(matchId, ball);
+      if (ball.isWicket) {
+        void sendWicketPushNotifications(matchId, ball).catch((err) => {
+          console.error('Wicket push failed:', err);
+        });
+      }
       if (inningsEnded) {
         void generateInningsSummary(matchId, appliedBall.gameNo, appliedBall.innings).catch((err) => {
           console.error('Innings summary generation failed:', err);

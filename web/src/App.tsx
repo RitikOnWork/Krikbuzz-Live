@@ -7,12 +7,15 @@ import {
   fetchChatHistory,
   fetchLeaderboard,
   fetchMatches,
+  fetchVapidPublicKey,
   loadStoredAuth,
   loginUser,
   postChatMessage,
   saveStoredAuth,
   signupUser,
   submitPrediction,
+  subscribeWicketPush,
+  unsubscribeWicketPush,
 } from './api';
 import { useMatchSocket } from './hooks/useMatchSocket';
 
@@ -26,6 +29,18 @@ const TABS: Array<{ id: TabId; label: string }> = [
 ];
 
 const MATCH_ID = 'demo';
+
+function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = window.atob(base64);
+  const buffer = new ArrayBuffer(rawData.length);
+  const outputArray = new Uint8Array(buffer);
+  for (let i = 0; i < rawData.length; i += 1) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
 
 function formatBallBadge(ball: BallRecord): string {
   if (ball.isWicket) return 'W';
@@ -88,6 +103,12 @@ export function App() {
   const [askSubmitting, setAskSubmitting] = useState(false);
   const [askError, setAskError] = useState<string | null>(null);
 
+  // Web Push state
+  const [vapidKey, setVapidKey] = useState<string | null>(null);
+  const [pushSubscribed, setPushSubscribed] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushFeedback, setPushFeedback] = useState<string | null>(null);
+
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   useEffect(() => {
@@ -123,6 +144,58 @@ export function App() {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) return;
+    fetchVapidPublicKey()
+      .then(async (key) => {
+        setVapidKey(key);
+        if (!key) return;
+        const reg = await navigator.serviceWorker.ready;
+        const existing = await reg.pushManager.getSubscription();
+        setPushSubscribed(Boolean(existing));
+      })
+      .catch(() => undefined);
+  }, []);
+
+  const handleToggleWicketPush = async () => {
+    setPushFeedback(null);
+    if (!auth) {
+      setPushFeedback('Please log in to enable wicket alerts.');
+      return;
+    }
+    if (!vapidKey || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+      return;
+    }
+    setPushBusy(true);
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      const existing = await reg.pushManager.getSubscription();
+      if (existing) {
+        await unsubscribeWicketPush(auth.token, existing.endpoint);
+        await existing.unsubscribe();
+        setPushSubscribed(false);
+        setPushFeedback('Wicket alerts disabled.');
+      } else {
+        const perm = await Notification.requestPermission();
+        if (perm !== 'granted') {
+          setPushFeedback('Notification permission denied.');
+          return;
+        }
+        const sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(vapidKey),
+        });
+        await subscribeWicketPush(MATCH_ID, auth.token, sub.toJSON());
+        setPushSubscribed(true);
+        setPushFeedback('Wicket alerts enabled (max 1/min).');
+      }
+    } catch (err) {
+      setPushFeedback(err instanceof Error ? err.message : 'Push setup failed.');
+    } finally {
+      setPushBusy(false);
+    }
+  };
 
   useEffect(() => {
     if (!authMode) return;
@@ -352,6 +425,24 @@ export function App() {
             )}
           </div>
         </div>
+        {vapidKey && (
+          <div style={{ marginTop: '0.45rem', display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="btn"
+              onClick={handleToggleWicketPush}
+              disabled={pushBusy}
+              aria-pressed={pushSubscribed}
+            >
+              {pushBusy
+                ? 'Updating…'
+                : pushSubscribed
+                  ? 'Wicket Alerts: On'
+                  : 'Enable Wicket Alerts'}
+            </button>
+            {pushFeedback && <span className="ball-meta">{pushFeedback}</span>}
+          </div>
+        )}
         {match?.result && <p className="score-result">{match.result}</p>}
         {status === 'Offline' && lastUpdatedAt && (
           <p className="ball-meta" data-testid="offline-last-updated">
