@@ -1,0 +1,68 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: krikbuzz
+      POSTGRES_PASSWORD: krikbuzz_password
+      POSTGRES_DB: krikbuzz_live
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U krikbuzz -d krikbuzz_live"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app1:
+    build: .
+    environment:
+      PORT: "4000"
+      DATABASE_URL: postgres://krikbuzz:krikbuzz_password@postgres:5432/krikbuzz_live
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: local-compose-jwt-secret
+      ADMIN_EMAIL: admin@krikbuzz.live
+      ADMIN_PASSWORD: AdminPassword123!
+    ports:
+      - "4001:4000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  app2:
+    build: .
+    environment:
+      PORT: "4000"
+      DATABASE_URL: postgres://krikbuzz:krikbuzz_password@postgres:5432/krikbuzz_live
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: local-compose-jwt-secret
+      ADMIN_EMAIL: admin@krikbuzz.live
+      ADMIN_PASSWORD: AdminPassword123!
+    ports:
+      - "4002:4000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  proxy:
+    image: nginx:alpine
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      - "8080:80"
+    depends_on:
+      - app1
+      - app2

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { pool } from '../db/pool.js';
 import { computeRunRate } from '../engine/cricket.js';
+import { checkSlidingWindowRateLimit, resetMemoryRateLimits } from '../lib/rateLimiter.js';
 import { callLlmJson } from './llm.js';
 
 export const AskIntentSchema = z.enum([
@@ -25,26 +26,16 @@ export type AskClassification = z.infer<typeof AskClassificationSchema>;
 
 const ASK_WINDOW_MS = 60_000;
 const ASK_MAX_REQUESTS = 10;
-const askTimestamps = new Map<string, number[]>();
 
 export function checkAskRateLimit(
   userId: string,
   now = Date.now(),
-): { allowed: boolean; retryAfterSec?: number } {
-  const cutoff = now - ASK_WINDOW_MS;
-  const recent = (askTimestamps.get(userId) ?? []).filter((ts) => ts > cutoff);
-  if (recent.length >= ASK_MAX_REQUESTS) {
-    askTimestamps.set(userId, recent);
-    const retryAfterSec = Math.max(1, Math.ceil((recent[0] + ASK_WINDOW_MS - now) / 1000));
-    return { allowed: false, retryAfterSec };
-  }
-  recent.push(now);
-  askTimestamps.set(userId, recent);
-  return { allowed: true };
+): Promise<{ allowed: boolean; retryAfterSec?: number }> {
+  return checkSlidingWindowRateLimit('ask', userId, ASK_MAX_REQUESTS, ASK_WINDOW_MS, now);
 }
 
 export function resetAskRateLimits(): void {
-  askTimestamps.clear();
+  resetMemoryRateLimits('ask');
 }
 
 export function keywordRouteQuestion(question: string): AskClassification {

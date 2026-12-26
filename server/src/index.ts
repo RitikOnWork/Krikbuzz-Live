@@ -5,10 +5,12 @@ import { runMigrations } from './db/migrate.js';
 import { runSeed } from './db/seed.js';
 import { startDemoSimulator, stopDemoSimulator } from './engine/simulator.js';
 import { attachWsHub } from './ws/hub.js';
+import { closeRedisPubSub, startRedisPubSub } from './ws/pubsub.js';
 
 async function bootstrap() {
   await runMigrations();
   await runSeed();
+  await startRedisPubSub();
 
   const app = createApp();
   const server = http.createServer(app);
@@ -20,8 +22,9 @@ async function bootstrap() {
   });
 
   const shutdown = async () => {
-    stopDemoSimulator();
+    await stopDemoSimulator();
     await wsHub.close();
+    await closeRedisPubSub();
     server.close();
   };
 

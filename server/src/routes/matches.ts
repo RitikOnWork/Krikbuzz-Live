@@ -269,7 +269,7 @@ matchesRouter.post('/:id/chat', requireAuth, async (req, res, next) => {
     }
 
     const user = req.user!;
-    const rl = checkChatRateLimit(user.sub);
+    const rl = await checkChatRateLimit(user.sub);
     if (!rl.allowed) {
       if (rl.retryAfterSec) {
         res.setHeader('Retry-After', String(rl.retryAfterSec));
@@ -332,7 +332,7 @@ matchesRouter.post('/:id/ask', requireAuth, async (req, res, next) => {
       throw new AppError(404, 'MATCH_NOT_FOUND', `Match '${id}' not found`);
     }
 
-    const rl = checkAskRateLimit(req.user!.sub);
+    const rl = await checkAskRateLimit(req.user!.sub);
     if (!rl.allowed) {
       if (rl.retryAfterSec) {
         res.setHeader('Retry-After', String(rl.retryAfterSec));

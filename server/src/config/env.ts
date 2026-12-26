@@ -26,4 +26,5 @@ export const env = {
   geminiModel: process.env.GEMINI_MODEL || 'gemini-2.0-flash',
   groqApiKey: process.env.GROQ_API_KEY || '',
   groqModel: process.env.GROQ_MODEL || 'llama-3.1-8b-instant',
+  redisUrl: process.env.REDIS_URL || '',
 };

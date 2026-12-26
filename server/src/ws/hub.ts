@@ -3,6 +3,7 @@ import type { Duplex } from 'node:stream';
 import { WebSocketServer, WebSocket } from 'ws';
 import type { BallRecord, ExtraType, WsEvent } from '@krikbuzz/shared';
 import { pool } from '../db/pool.js';
+import { publishMatchEvent, registerLocalEventHandler } from './pubsub.js';
 
 const MATCH_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
 const SINCE_RE = /^\d+$/;
@@ -24,6 +25,14 @@ interface ClientState {
 }
 
 const matchClients = new Map<string, Set<ClientState>>();
+const deliveryQueues = new Map<string, Promise<void>>();
+
+function serializeDelivery(matchId: string, fn: () => Promise<void>): Promise<void> {
+  const prev = deliveryQueues.get(matchId) ?? Promise.resolve();
+  const next = prev.then(fn, fn);
+  deliveryQueues.set(matchId, next.catch(() => undefined));
+  return next;
+}
 
 function addClient(client: ClientState): void {
   let set = matchClients.get(client.matchId);
@@ -72,35 +81,6 @@ export function serializeBallEvent(matchId: string, ball: BallRecord, serverTs =
   return JSON.stringify(event);
 }
 
-export function broadcastMatchEvent(matchId: string, event: WsEvent): void {
-  const set = matchClients.get(matchId);
-  if (!set || set.size === 0) return;
-
-  // Serialize once per broadcast.
-  const payload = JSON.stringify(event);
-  const seq = event.type === 'ball' ? event.seq : undefined;
-
-  for (const client of Array.from(set)) {
-    if (client.ws.readyState !== WebSocket.OPEN) {
-      removeClient(client);
-      continue;
-    }
-
-    if (client.mode === 'buffering') {
-      client.buffer.push({ seq, payload });
-      continue;
-    }
-
-    if (seq !== undefined && seq <= client.lastSentSeq) {
-      continue;
-    }
-
-    if (sendWithBackpressure(client, payload) && seq !== undefined) {
-      client.lastSentSeq = seq;
-    }
-  }
-}
-
 interface BallQueryRow {
   id: string | number;
   match_id: string;
@@ -143,6 +123,97 @@ function mapBallRow(row: BallQueryRow): BallRecord {
     commentary: row.commentary,
     createdAt: row.created_at.toISOString(),
   };
+}
+
+async function fetchMissingBalls(
+  matchId: string,
+  afterSeq: number,
+  beforeSeq: number,
+): Promise<Array<{ seq: number; payload: string }>> {
+  const res = await pool.query<BallQueryRow>(
+    `SELECT id, match_id, game_no, seq, innings, over, ball_in_over, is_legal,
+            runs_batter, runs_extras, total_runs, extra_type, is_wicket,
+            wicket_type, batsman, bowler, commentary, created_at
+     FROM balls
+     WHERE match_id = $1 AND seq > $2 AND seq < $3
+     ORDER BY seq ASC`,
+    [matchId, afterSeq, beforeSeq],
+  );
+  return res.rows.map((row) => {
+    const ball = mapBallRow(row);
+    return { seq: ball.seq, payload: serializeBallEvent(matchId, ball) };
+  });
+}
+
+export async function deliverLocalMatchEvent(matchId: string, event: WsEvent): Promise<void> {
+  await serializeDelivery(matchId, async () => {
+    const set = matchClients.get(matchId);
+    if (!set || set.size === 0) return;
+
+    // Serialize once per broadcast.
+    const payload = JSON.stringify(event);
+    const seq = event.type === 'ball' ? event.seq : undefined;
+
+    // If any live client has a seq gap (lastSentSeq > 0 && seq > lastSentSeq + 1), fill from DB first.
+    let gapPayloads: Array<{ seq: number; payload: string }> | null = null;
+    if (seq !== undefined) {
+      let minLastSeq = Infinity;
+      for (const client of set) {
+        if (
+          client.mode === 'live' &&
+          client.lastSentSeq > 0 &&
+          seq > client.lastSentSeq + 1 &&
+          client.lastSentSeq < minLastSeq
+        ) {
+          minLastSeq = client.lastSentSeq;
+        }
+      }
+      if (minLastSeq < Infinity) {
+        gapPayloads = await fetchMissingBalls(matchId, minLastSeq, seq);
+      }
+    }
+
+    for (const client of Array.from(set)) {
+      if (client.ws.readyState !== WebSocket.OPEN) {
+        removeClient(client);
+        continue;
+      }
+
+      if (client.mode === 'buffering') {
+        if (gapPayloads) {
+          for (const g of gapPayloads) {
+            client.buffer.push({ seq: g.seq, payload: g.payload });
+          }
+        }
+        client.buffer.push({ seq, payload });
+        continue;
+      }
+
+      if (gapPayloads && seq !== undefined && client.lastSentSeq > 0 && seq > client.lastSentSeq + 1) {
+        for (const g of gapPayloads) {
+          if (g.seq > client.lastSentSeq) {
+            if (!sendWithBackpressure(client, g.payload)) break;
+            client.lastSentSeq = g.seq;
+          }
+        }
+      }
+
+      if (seq !== undefined && seq <= client.lastSentSeq) {
+        continue;
+      }
+
+      if (sendWithBackpressure(client, payload) && seq !== undefined) {
+        client.lastSentSeq = seq;
+      }
+    }
+  });
+}
+
+// Register local fan-out handler immediately so single-instance and pub/sub both work.
+registerLocalEventHandler(deliverLocalMatchEvent);
+
+export function broadcastMatchEvent(matchId: string, event: WsEvent): void {
+  void publishMatchEvent(matchId, event);
 }
 
 export function validateWsParams(rawUrl: string): { matchId: string; since: number } | null {
@@ -234,7 +305,6 @@ export function attachWsHub(
   });
 
   async function handleConnection(ws: WebSocket, matchId: string, since: number): Promise<void> {
-    // 1. Register socket in buffering mode before querying DB.
     const client: ClientState = {
       ws,
       matchId,
@@ -266,7 +336,6 @@ export function attachWsHub(
         return;
       }
 
-      // 2. Query balls with seq > since in ascending order.
       const res = await pool.query<BallQueryRow>(
         `SELECT id, match_id, game_no, seq, innings, over, ball_in_over, is_legal,
                 runs_batter, runs_extras, total_runs, extra_type, is_wicket,
@@ -282,7 +351,6 @@ export function attachWsHub(
         return;
       }
 
-      // 3. Send historical balls in order.
       for (const row of res.rows) {
         const ball = mapBallRow(row);
         const payload = serializeBallEvent(matchId, ball);
@@ -292,7 +360,6 @@ export function attachWsHub(
         client.lastSentSeq = ball.seq;
       }
 
-      // 4. Flush buffered events, skipping any seq already sent.
       for (const buffered of client.buffer) {
         if (buffered.seq !== undefined && buffered.seq <= client.lastSentSeq) {
           continue;
@@ -306,7 +373,6 @@ export function attachWsHub(
       }
       client.buffer = [];
 
-      // 5. Go live.
       client.mode = 'live';
     } catch (err) {
       console.error('WS connection setup failed:', err);

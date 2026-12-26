@@ -13,19 +13,19 @@ describe('Pure Fan Chat Rate Limit, Blocklist & Fake LLM Moderation', () => {
     resetChatRateLimits();
   });
 
-  it('enforces 5 messages per 10 seconds sliding window per user', () => {
+  it('enforces 5 messages per 10 seconds sliding window per user', async () => {
     const t0 = 1_000_000;
     for (let i = 0; i < 5; i += 1) {
-      expect(checkChatRateLimit('user-1', t0 + i * 500).allowed).toBe(true);
+      expect((await checkChatRateLimit('user-1', t0 + i * 500)).allowed).toBe(true);
     }
-    const sixth = checkChatRateLimit('user-1', t0 + 3000);
+    const sixth = await checkChatRateLimit('user-1', t0 + 3000);
     expect(sixth.allowed).toBe(false);
 
     // Different user is unaffected
-    expect(checkChatRateLimit('user-2', t0 + 3000).allowed).toBe(true);
+    expect((await checkChatRateLimit('user-2', t0 + 3000)).allowed).toBe(true);
 
     // After 10 seconds from the first message, window opens again
-    expect(checkChatRateLimit('user-1', t0 + 10_001).allowed).toBe(true);
+    expect((await checkChatRateLimit('user-1', t0 + 10_001)).allowed).toBe(true);
   });
 
   it('blocks English, Hindi, Hinglish, and character-swapped abuse locally while allowing cricket banter', () => {
