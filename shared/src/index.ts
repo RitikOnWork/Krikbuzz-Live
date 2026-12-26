@@ -159,6 +159,25 @@ export const LeaderboardEntrySchema = z.object({
 });
 export type LeaderboardEntry = z.infer<typeof LeaderboardEntrySchema>;
 
+export const ChatBodySchema = z.object({
+  text: z
+    .string()
+    .trim()
+    .min(1, 'Message must be at least 1 character')
+    .max(300, 'Message must be at most 300 characters'),
+});
+export type ChatBody = z.infer<typeof ChatBodySchema>;
+
+export const ChatMessageSchema = z.object({
+  id: z.number().int(),
+  matchId: z.string(),
+  userId: z.string().uuid(),
+  userName: z.string(),
+  text: z.string(),
+  createdAt: z.string(),
+});
+export type ChatMessage = z.infer<typeof ChatMessageSchema>;
+
 export type WsEvent =
   | {
       type: 'ball';
@@ -184,13 +203,7 @@ export type WsEvent =
       type: 'chat';
       matchId: string;
       serverTs: number;
-      message: {
-        id: number;
-        userId: string;
-        userName: string;
-        text: string;
-        createdAt: string;
-      };
+      message: ChatMessage;
     }
   | {
       type: 'leaderboard';

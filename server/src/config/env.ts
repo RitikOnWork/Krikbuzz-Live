@@ -22,4 +22,8 @@ export const env = {
   adminEmail: process.env.ADMIN_EMAIL || 'admin@krikbuzz.live',
   adminPassword: process.env.ADMIN_PASSWORD || 'AdminPassword123!',
   adminName: process.env.ADMIN_NAME || 'Admin',
+  geminiApiKey: process.env.GEMINI_API_KEY || '',
+  geminiModel: process.env.GEMINI_MODEL || 'gemini-2.0-flash',
+  groqApiKey: process.env.GROQ_API_KEY || '',
+  groqModel: process.env.GROQ_MODEL || 'llama-3.1-8b-instant',
 };

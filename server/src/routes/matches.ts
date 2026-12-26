@@ -1,12 +1,15 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { BallInputSchema, PredictionBodySchema } from '@krikbuzz/shared';
+import { BallInputSchema, ChatBodySchema, PredictionBodySchema, type ChatMessage } from '@krikbuzz/shared';
+import { moderateChatMessage, sanitizeChatText } from '../chat/moderation.js';
+import { checkChatRateLimit } from '../chat/rateLimit.js';
 import { pool } from '../db/pool.js';
 import { createInitialMatchState } from '../engine/cricket.js';
 import { ingestBall, toBallRecord, toMatchSummary } from '../engine/ingest.js';
 import { getLeaderboard, getNextPredictableOver } from '../engine/predictions.js';
 import { AppError } from '../lib/errors.js';
 import { requireAdmin, requireAuth } from '../middleware/auth.js';
+import { broadcastMatchEvent } from '../ws/hub.js';
 
 export const matchesRouter = Router();
 
@@ -195,6 +198,124 @@ matchesRouter.get('/:id/leaderboard', async (req, res, next) => {
 
     const leaderboard = await getLeaderboard(id);
     res.status(200).json({ leaderboard });
+  } catch (err) {
+    next(err);
+  }
+});
+
+const ChatHistoryQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+
+matchesRouter.get('/:id/chat', async (req, res, next) => {
+  try {
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const { limit } = ChatHistoryQuerySchema.parse(req.query);
+
+    const matchExists = await pool.query('SELECT 1 FROM matches WHERE id = $1', [id]);
+    if (!matchExists.rowCount) {
+      throw new AppError(404, 'MATCH_NOT_FOUND', `Match '${id}' not found`);
+    }
+
+    const result = await pool.query<{
+      id: string | number;
+      match_id: string;
+      user_id: string;
+      user_name: string;
+      text: string;
+      created_at: Date;
+    }>(
+      `SELECT sub.id, sub.match_id, sub.user_id, sub.user_name, sub.text, sub.created_at
+       FROM (
+         SELECT cm.id, cm.match_id, cm.user_id, u.name AS user_name, cm.text, cm.created_at
+         FROM chat_messages cm
+         JOIN users u ON u.id = cm.user_id
+         WHERE cm.match_id = $1
+         ORDER BY cm.created_at DESC, cm.id DESC
+         LIMIT $2
+       ) sub
+       ORDER BY sub.created_at ASC, sub.id ASC`,
+      [id, limit],
+    );
+
+    const messages: ChatMessage[] = result.rows.map((row) => ({
+      id: Number(row.id),
+      matchId: row.match_id,
+      userId: row.user_id,
+      userName: row.user_name,
+      text: row.text,
+      createdAt: row.created_at.toISOString(),
+    }));
+
+    res.status(200).json({ messages });
+  } catch (err) {
+    next(err);
+  }
+});
+
+matchesRouter.post('/:id/chat', requireAuth, async (req, res, next) => {
+  try {
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const parsed = ChatBodySchema.parse(req.body);
+    const cleanText = sanitizeChatText(parsed.text);
+    if (cleanText.length < 1) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'Message cannot be empty');
+    }
+
+    const matchExists = await pool.query('SELECT 1 FROM matches WHERE id = $1', [id]);
+    if (!matchExists.rowCount) {
+      throw new AppError(404, 'MATCH_NOT_FOUND', `Match '${id}' not found`);
+    }
+
+    const user = req.user!;
+    const rl = checkChatRateLimit(user.sub);
+    if (!rl.allowed) {
+      if (rl.retryAfterSec) {
+        res.setHeader('Retry-After', String(rl.retryAfterSec));
+      }
+      throw new AppError(
+        429,
+        'RATE_LIMITED',
+        'You are sending messages too quickly (limit 5 per 10 seconds).',
+      );
+    }
+
+    const verdict = await moderateChatMessage(cleanText);
+    if (!verdict.allowed) {
+      throw new AppError(422, 'MODERATION_BLOCKED', verdict.reason);
+    }
+
+    const insertRes = await pool.query<{
+      id: string | number;
+      match_id: string;
+      user_id: string;
+      text: string;
+      created_at: Date;
+    }>(
+      `INSERT INTO chat_messages (match_id, user_id, text)
+       VALUES ($1, $2, $3)
+       RETURNING id, match_id, user_id, text, created_at`,
+      [id, user.sub, cleanText],
+    );
+
+    const row = insertRes.rows[0];
+    const message: ChatMessage = {
+      id: Number(row.id),
+      matchId: row.match_id,
+      userId: row.user_id,
+      userName: user.name,
+      text: row.text,
+      createdAt: row.created_at.toISOString(),
+    };
+
+    broadcastMatchEvent(id, {
+      type: 'chat',
+      matchId: id,
+      serverTs: Date.now(),
+      message,
+    });
+
+    res.status(201).json({ message });
   } catch (err) {
     next(err);
   }
