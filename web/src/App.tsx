@@ -30,6 +30,24 @@ const TABS: Array<{ id: TabId; label: string }> = [
 
 const MATCH_ID = 'demo';
 
+type SpeechRecognitionLike = {
+  lang: string;
+  interimResults: boolean;
+  maxAlternatives: number;
+  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onerror: ((event: { error: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+};
+
+function getSpeechRecognitionCtor(): (new () => SpeechRecognitionLike) | null {
+  if (typeof window === 'undefined') return null;
+  const win = window as unknown as Record<string, unknown>;
+  const ctor = win.SpeechRecognition ?? win.webkitSpeechRecognition;
+  return typeof ctor === 'function' ? (ctor as new () => SpeechRecognitionLike) : null;
+}
+
 function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
   const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
@@ -102,6 +120,8 @@ export function App() {
   const [askAnswer, setAskAnswer] = useState<string | null>(null);
   const [askSubmitting, setAskSubmitting] = useState(false);
   const [askError, setAskError] = useState<string | null>(null);
+  const [listening, setListening] = useState(false);
+  const speechCtor = getSpeechRecognitionCtor();
 
   // Web Push state
   const [vapidKey, setVapidKey] = useState<string | null>(null);
@@ -315,14 +335,13 @@ export function App() {
     }
   };
 
-  const handleAskSubmit = async (e: FormEvent) => {
-    e.preventDefault();
+  const submitAskQuery = async (questionText: string) => {
     setAskError(null);
     if (!auth) {
       setAskError('Please log in to ask the match (401).');
       return;
     }
-    const trimmed = askInput.trim();
+    const trimmed = questionText.trim();
     if (!trimmed) {
       setAskError('Please enter a question.');
       return;
@@ -336,6 +355,38 @@ export function App() {
     } finally {
       setAskSubmitting(false);
     }
+  };
+
+  const handleAskSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    await submitAskQuery(askInput);
+  };
+
+  const handleVoiceAsk = () => {
+    if (!speechCtor || listening) return;
+    setAskError(null);
+    const recognition = new speechCtor();
+    recognition.lang = 'en-IN';
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+
+    recognition.onresult = (event) => {
+      const transcript = event.results[0]?.[0]?.transcript?.trim() ?? '';
+      if (transcript) {
+        setAskInput(transcript);
+        void submitAskQuery(transcript);
+      }
+    };
+    recognition.onerror = (event) => {
+      setAskError(`Voice input error: ${event.error}`);
+      setListening(false);
+    };
+    recognition.onend = () => {
+      setListening(false);
+    };
+
+    setListening(true);
+    recognition.start();
   };
 
   // Compute scoreboard display values
@@ -708,9 +759,22 @@ export function App() {
                 </div>
               )}
 
-              <button type="submit" className="btn btn-primary" disabled={askSubmitting}>
-                {askSubmitting ? 'Asking…' : 'Ask'}
-              </button>
+              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                <button type="submit" className="btn btn-primary" disabled={askSubmitting}>
+                  {askSubmitting ? 'Asking…' : 'Ask'}
+                </button>
+                {speechCtor && (
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={handleVoiceAsk}
+                    disabled={listening || askSubmitting}
+                    aria-pressed={listening}
+                  >
+                    {listening ? 'Listening…' : 'Voice Ask'}
+                  </button>
+                )}
+              </div>
             </form>
 
             {askAnswer && (
