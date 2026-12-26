@@ -1,4 +1,4 @@
-import webpush from 'web-push';
+import * as webpush from 'web-push';
 import type { BallRecord } from '@krikbuzz/shared';
 import { env } from '../config/env.js';
 import { pool } from '../db/pool.js';
