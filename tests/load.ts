@@ -69,18 +69,33 @@ function sleep(ms: number): Promise<void> {
 }
 
 async function main() {
-  const baseUrl = process.argv[2] ?? 'http://localhost:4000';
+  const baseUrl = (process.argv[2] ?? 'http://localhost:4000').replace(/\/$/, '');
   const wsBase = toWsBase(baseUrl);
   const TOTAL_CLIENTS = 50;
   const DROP_COUNT = 10;
 
-  console.log(`Connecting ${TOTAL_CLIENTS} WebSocket clients to ${wsBase}/ws?matchId=demo&since=0 ...`);
+  const matchesRes = await fetch(`${baseUrl}/api/matches`);
+  const matchesJson = (await matchesRes.json()) as {
+    matches?: Array<{ id: string; lastSeq?: number }>;
+  };
+  const demo = matchesJson.matches?.find((m) => m.id === 'demo');
+  const startSince = Math.max(0, (demo?.lastSeq ?? 0) - 3);
+
+  console.log(
+    `Connecting ${TOTAL_CLIENTS} WebSocket clients to ${wsBase}/ws?matchId=demo&since=${startSince} ...`,
+  );
   const clients = await Promise.all(
-    Array.from({ length: TOTAL_CLIENTS }, (_, i) => connectClient(wsBase, i, 0)),
+    Array.from({ length: TOTAL_CLIENTS }, (_, i) => connectClient(wsBase, i, startSince)),
   );
 
-  // Wait for at least 3 live balls (~8 seconds at 2.5s/ball).
-  await sleep(8500);
+  // Wait up to 15s for every client to receive at least 3 balls (replay + live).
+  const deadline = Date.now() + 15_000;
+  while (Date.now() < deadline) {
+    if (clients.every((c) => c.seqs.length >= 3)) {
+      break;
+    }
+    await sleep(250);
+  }
 
   const allDelays: number[] = [];
   for (const c of clients) {
@@ -116,7 +131,7 @@ async function main() {
   );
 
   // Wait for replay + at least 1 live ball.
-  await sleep(4000);
+  await sleep(4500);
 
   const referenceSeq = clients[DROP_COUNT].lastSeq;
   for (const rc of reconnected) {
