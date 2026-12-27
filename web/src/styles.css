@@ -751,3 +751,204 @@ body {
     font-size: 2.85rem;
   }
 }
+
+/* Big Moments Overlay (never blocks taps, <=1 smooth flash in 1.5s) */
+.big-moment-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  pointer-events: none;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+@keyframes fourSweep {
+  0% {
+    transform: translateX(-110%);
+    opacity: 0.9;
+  }
+  50% {
+    transform: translateX(0%);
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(110%);
+    opacity: 0;
+  }
+}
+
+.moment-four-sweep {
+  width: 100%;
+  padding: 1rem;
+  background: linear-gradient(90deg, transparent, rgba(163, 230, 53, 0.85), transparent);
+  text-align: center;
+  animation: fourSweep 1.35s ease-in-out forwards;
+}
+
+.moment-four-text {
+  font-size: 2.5rem;
+  font-weight: 900;
+  color: #052e16;
+  letter-spacing: 0.08em;
+}
+
+@keyframes confettiFall {
+  0% {
+    transform: translateY(-25vh) rotate(0deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(65vh) rotate(320deg);
+    opacity: 0;
+  }
+}
+
+.moment-six-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.moment-six-text {
+  font-size: 4rem;
+  font-weight: 900;
+  color: var(--lime);
+  text-shadow: 0 4px 24px rgba(163, 230, 53, 0.65);
+}
+
+.confetti-piece {
+  position: absolute;
+  top: 15%;
+  width: 10px;
+  height: 16px;
+  border-radius: 2px;
+  animation: confettiFall 1.4s ease-out forwards;
+}
+
+.confetti-0 { background: #a3e635; }
+.confetti-1 { background: #38bdf8; }
+.confetti-2 { background: #facc15; }
+.confetti-3 { background: #f472b6; }
+
+@keyframes wicketFlash {
+  0% { opacity: 0.45; }
+  100% { opacity: 0; }
+}
+
+@keyframes gentleShake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-5px); }
+  75% { transform: translateX(5px); }
+}
+
+.moment-wicket-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.moment-wicket-flash {
+  position: absolute;
+  inset: 0;
+  background: rgba(220, 38, 38, 0.5);
+  animation: wicketFlash 1.2s ease-out forwards;
+}
+
+.moment-wicket-card {
+  position: relative;
+  background: #450a0a;
+  border: 2px solid #ef4444;
+  border-radius: 0.85rem;
+  padding: 1rem 1.5rem;
+  text-align: center;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
+  animation: gentleShake 0.45s ease-in-out;
+}
+
+.moment-wicket-title {
+  font-size: 1.8rem;
+  font-weight: 900;
+  color: #fecaca;
+}
+
+.moment-wicket-sub {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+/* Predict enhancements & Match Story & Unread Badge */
+.sticky-predict-card {
+  position: sticky;
+  top: 0.5rem;
+}
+
+.countdown-pill {
+  font-size: 0.74rem;
+  font-weight: 800;
+  padding: 0.16rem 0.5rem;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.15);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.4);
+}
+
+.my-stats-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+@keyframes rankPop {
+  0% { transform: scale(1); }
+  50% { transform: scale(1.12); border-color: var(--lime); }
+  100% { transform: scale(1); }
+}
+
+.rank-improved {
+  animation: rankPop 0.6s ease-out;
+  color: var(--lime);
+}
+
+.story-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.story-meta-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.last5-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.unread-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.15rem;
+  height: 1.15rem;
+  padding: 0 0.25rem;
+  margin-left: 0.25rem;
+  border-radius: 999px;
+  background: var(--live-red);
+  color: #fff;
+  font-size: 0.68rem;
+  font-weight: 800;
+}

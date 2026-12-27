@@ -11,6 +11,8 @@ interface HeaderBarProps {
   pushSubscribed: boolean;
   pushBusy: boolean;
   onTogglePush: () => void;
+  fxEnabled: boolean;
+  onToggleFx: () => void;
 }
 
 export const HeaderBar = memo(function HeaderBar({
@@ -22,6 +24,8 @@ export const HeaderBar = memo(function HeaderBar({
   pushSubscribed,
   pushBusy,
   onTogglePush,
+  fxEnabled,
+  onToggleFx,
 }: HeaderBarProps) {
   const statusClass =
     status === 'Live'
@@ -44,6 +48,15 @@ export const HeaderBar = memo(function HeaderBar({
       </div>
 
       <div className="auth-controls">
+        <button
+          type="button"
+          className="btn"
+          onClick={onToggleFx}
+          aria-pressed={fxEnabled}
+          title="Toggle sound and vibration effects"
+        >
+          {fxEnabled ? 'Sound On' : 'Muted'}
+        </button>
         {vapidKey && (
           <button
             type="button"

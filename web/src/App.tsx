@@ -23,9 +23,11 @@ import {
   unsubscribeWicketPush,
 } from './api';
 import { AskPanel } from './components/AskPanel';
+import { BigMomentOverlay } from './components/BigMomentOverlay';
 import { CommentaryCenter } from './components/CommentaryCenter';
 import { HeaderBar } from './components/HeaderBar';
 import { HeroScoreboard } from './components/HeroScoreboard';
+import { MatchStory } from './components/MatchStory';
 import { ChatPanel, LeaderboardPanel, PredictPanel } from './components/SidePanels';
 import { ThisOverStrip } from './components/ThisOverStrip';
 import { useMatchSocket } from './hooks/useMatchSocket';
@@ -89,6 +91,9 @@ export function App() {
   const [vapidKey, setVapidKey] = useState<string | null>(null);
   const [pushSubscribed, setPushSubscribed] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
+  const [fxEnabled, setFxEnabled] = useState(false);
+  const [unreadChat, setUnreadChat] = useState(0);
+  const prevChatLenRef = useRef<number | null>(null);
 
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
@@ -162,6 +167,30 @@ export function App() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [authMode]);
+
+  useEffect(() => {
+    if (prevChatLenRef.current === null) {
+      prevChatLenRef.current = chatMessages.length;
+      return;
+    }
+    if (chatMessages.length > prevChatLenRef.current) {
+      const delta = chatMessages.length - prevChatLenRef.current;
+      if (activeTab !== 'chat') {
+        setUnreadChat((u) => u + delta);
+      }
+    }
+    prevChatLenRef.current = chatMessages.length;
+  }, [chatMessages.length, activeTab]);
+
+  useEffect(() => {
+    if (activeTab === 'chat') {
+      setUnreadChat(0);
+    }
+  }, [activeTab]);
+
+  const handleToggleFx = useCallback(() => {
+    setFxEnabled((v) => !v);
+  }, []);
 
   const handleOpenAuth = useCallback((mode: 'login' | 'signup') => {
     setAuthError(null);
@@ -276,7 +305,11 @@ export function App() {
         pushSubscribed={pushSubscribed}
         pushBusy={pushBusy}
         onTogglePush={handleTogglePush}
+        fxEnabled={fxEnabled}
+        onToggleFx={handleToggleFx}
       />
+
+      <BigMomentOverlay latestBall={latestBall} fxEnabled={fxEnabled} />
 
       <HeroScoreboard
         match={match}
@@ -312,6 +345,7 @@ export function App() {
             catchupSummary={catchupSummary}
             onDismissCatchup={handleDismissCatchup}
           />
+          <MatchStory match={match} balls={balls} />
         </div>
 
         {/* Right Column on Desktop / Predict, Ranks, Chat Tabs on Mobile */}
@@ -326,6 +360,10 @@ export function App() {
             <PredictPanel
               matchId={MATCH_ID}
               token={token}
+              userId={auth?.user.id ?? null}
+              match={match}
+              balls={balls}
+              leaderboard={leaderboard}
               targetInnings={nextPredictTarget.innings}
               targetOver={nextPredictTarget.over}
             />
@@ -364,6 +402,11 @@ export function App() {
               onKeyDown={(e) => handleTabKeyDown(e, idx)}
             >
               {tab.label}
+              {tab.id === 'chat' && unreadChat > 0 && (
+                <span className="unread-badge" aria-label={`${unreadChat} new messages`}>
+                  {unreadChat}
+                </span>
+              )}
             </button>
           );
         })}

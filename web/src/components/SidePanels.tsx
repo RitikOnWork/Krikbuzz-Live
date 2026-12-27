@@ -1,10 +1,43 @@
-import { memo, useState, type FormEvent } from 'react';
-import type { ChatMessage, LeaderboardEntry, PredictionBucket } from '@krikbuzz/shared';
+import { memo, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import type {
+  BallRecord,
+  ChatMessage,
+  LeaderboardEntry,
+  MatchSummary,
+  PredictionBucket,
+} from '@krikbuzz/shared';
 import { ApiError, postChatMessage, submitPrediction } from '../api';
+
+const BUCKET_ORDER: readonly PredictionBucket[] = ['0-5', '6-10', '11+'];
+
+function runsToBucket(runs: number): PredictionBucket {
+  if (runs <= 5) return '0-5';
+  if (runs <= 10) return '6-10';
+  return '11+';
+}
+
+function scoreLocalBucket(predicted: PredictionBucket, actualRuns: number): 10 | 3 | 0 {
+  const actual = runsToBucket(actualRuns);
+  const diff = Math.abs(BUCKET_ORDER.indexOf(predicted) - BUCKET_ORDER.indexOf(actual));
+  if (diff === 0) return 10;
+  if (diff === 1) return 3;
+  return 0;
+}
+
+interface StoredPrediction {
+  gameNo: number;
+  innings: number;
+  over: number;
+  bucket: PredictionBucket;
+}
 
 interface PredictPanelProps {
   matchId: string;
   token: string | null;
+  userId: string | null;
+  match: MatchSummary | null;
+  balls: BallRecord[];
+  leaderboard: LeaderboardEntry[];
   targetInnings: number;
   targetOver: number;
 }
@@ -12,12 +45,86 @@ interface PredictPanelProps {
 export const PredictPanel = memo(function PredictPanel({
   matchId,
   token,
+  userId,
+  match,
+  balls,
+  leaderboard,
   targetInnings,
   targetOver,
 }: PredictPanelProps) {
   const [selectedBucket, setSelectedBucket] = useState<PredictionBucket>('6-10');
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [myPreds, setMyPreds] = useState<StoredPrediction[]>([]);
+  const [shareNote, setShareNote] = useState<string | null>(null);
+  const [rankAnim, setRankAnim] = useState(false);
+  const prevRankRef = useRef<number | null>(null);
+
+  const ballsUntilLock = useMemo(() => {
+    if (!match) return 6;
+    if (match.status === 'innings_break') return 1;
+    if (targetInnings === match.currentInnings && targetOver === match.currentOver) {
+      return 1;
+    }
+    return Math.max(1, 6 - match.legalBallsInOver);
+  }, [match?.status, match?.currentInnings, match?.currentOver, match?.legalBallsInOver, targetInnings, targetOver]);
+
+  const scoredHistory = useMemo(() => {
+    return myPreds.map((p) => {
+      const overBalls = balls.filter(
+        (b) => b.gameNo === p.gameNo && b.innings === p.innings && b.over === p.over,
+      );
+      const legalCount = overBalls.filter((b) => b.isLegal).length;
+      const movedPast =
+        match !== null &&
+        (match.currentGameNo > p.gameNo ||
+          (match.currentGameNo === p.gameNo && match.currentInnings > p.innings) ||
+          (match.currentGameNo === p.gameNo &&
+            match.currentInnings === p.innings &&
+            match.currentOver > p.over));
+
+      if (overBalls.length > 0 && (legalCount >= 6 || movedPast)) {
+        const totalRuns = overBalls.reduce((sum, b) => sum + b.totalRuns, 0);
+        const pts = scoreLocalBucket(p.bucket, totalRuns);
+        return { ...p, settled: true as const, points: pts, actualRuns: totalRuns };
+      }
+      return { ...p, settled: false as const, points: 0, actualRuns: null };
+    });
+  }, [myPreds, balls, match?.currentGameNo, match?.currentInnings, match?.currentOver]);
+
+  const latestSettled = useMemo(() => {
+    for (let i = scoredHistory.length - 1; i >= 0; i -= 1) {
+      if (scoredHistory[i].settled) return scoredHistory[i];
+    }
+    return null;
+  }, [scoredHistory]);
+
+  const streak = useMemo(() => {
+    let s = 0;
+    for (let i = scoredHistory.length - 1; i >= 0; i -= 1) {
+      const item = scoredHistory[i];
+      if (!item.settled) continue;
+      if (item.points > 0) s += 1;
+      else break;
+    }
+    return s;
+  }, [scoredHistory]);
+
+  const myLbEntry = userId ? leaderboard.find((e) => e.userId === userId) ?? null : null;
+  const myRank = myLbEntry?.rank ?? null;
+  const myPoints =
+    myLbEntry?.points ??
+    scoredHistory.filter((s) => s.settled).reduce((sum, s) => sum + s.points, 0);
+
+  useEffect(() => {
+    if (myRank !== null && prevRankRef.current !== null && myRank < prevRankRef.current) {
+      setRankAnim(true);
+      const t = window.setTimeout(() => setRankAnim(false), 1200);
+      prevRankRef.current = myRank;
+      return () => window.clearTimeout(t);
+    }
+    prevRankRef.current = myRank;
+  }, [myRank]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -33,6 +140,15 @@ export const PredictPanel = memo(function PredictPanel({
         over: targetOver,
         bucket: selectedBucket,
       });
+      setMyPreds((prev) => [
+        ...prev,
+        {
+          gameNo: match?.currentGameNo ?? 1,
+          innings: targetInnings,
+          over: targetOver,
+          bucket: selectedBucket,
+        },
+      ]);
       setMessage({
         type: 'success',
         text: `Locked "${selectedBucket}" for Inn ${targetInnings}, Ov ${targetOver}!`,
@@ -47,12 +163,70 @@ export const PredictPanel = memo(function PredictPanel({
     }
   };
 
+  const handleShare = async () => {
+    setShareNote(null);
+    const rankText = myRank ? `Rank #${myRank}` : 'Unranked';
+    const text = `Krikbuzz Live: ${myPoints} pts, ${streak} streak, ${rankText}!`;
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+        await navigator.share({ title: 'Krikbuzz Live Score', text });
+        setShareNote('Shared!');
+        return;
+      }
+      if (typeof navigator !== 'undefined' && navigator.clipboard) {
+        await navigator.clipboard.writeText(text);
+        setShareNote('Copied!');
+      }
+    } catch {
+      // User cancelled share or clipboard blocked
+    }
+  };
+
+  const revealText = latestSettled
+    ? latestSettled.points === 10
+      ? '+10, spot on!'
+      : latestSettled.points === 3
+        ? '+3, close!'
+        : 'Missed'
+    : null;
+
   return (
-    <section className="card stack" aria-label="Predict next over">
-      <h2 className="section-title">Predict Next Over</h2>
+    <section className="card stack sticky-predict-card" aria-label="Predict next over">
+      <div className="section-header" style={{ marginBottom: 0 }}>
+        <h2 className="section-title">Predict Next Over</h2>
+        <span className="countdown-pill">
+          Locks in {ballsUntilLock} ball{ballsUntilLock === 1 ? '' : 's'}
+        </span>
+      </div>
+
       <p className="ball-meta">
         Inn {targetInnings}, Over {targetOver} • 10 pts exact, 3 pts adjacent
       </p>
+
+      <div className="my-stats-row">
+        <span className="stat-chip">
+          Points: <strong>{myPoints}</strong>
+        </span>
+        <span className="stat-chip">
+          Streak: <strong>{streak}</strong>
+        </span>
+        <span className={`stat-chip ${rankAnim ? 'rank-improved' : ''}`}>
+          Rank: <strong>{myRank ? `#${myRank}` : '—'}</strong>
+        </span>
+        <button type="button" className="btn btn-chip" onClick={handleShare}>
+          {shareNote ?? 'Share'}
+        </button>
+      </div>
+
+      {revealText && latestSettled && (
+        <div
+          className={`alert ${latestSettled.points > 0 ? 'alert-success' : 'alert-error'}`}
+          role="status"
+        >
+          Over {latestSettled.over} ({latestSettled.actualRuns} runs): <strong>{revealText}</strong>
+        </div>
+      )}
+
       <form className="stack" onSubmit={handleSubmit}>
         <div className="bucket-grid" role="group" aria-label="Runs bucket">
           {(['0-5', '6-10', '11+'] as PredictionBucket[]).map((bucket) => (
@@ -134,6 +308,8 @@ interface ChatPanelProps {
   loading: boolean;
 }
 
+const QUICK_EMOJIS = ['🔥', '🏏', '👏', '😮', '🎉'];
+
 export const ChatPanel = memo(function ChatPanel({
   matchId,
   token,
@@ -144,14 +320,13 @@ export const ChatPanel = memo(function ChatPanel({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
+  const sendText = async (textToSend: string) => {
     setError(null);
     if (!token) {
       setError('Please log in to join fan chat (401).');
       return;
     }
-    const trimmed = input.trim();
+    const trimmed = textToSend.trim();
     if (!trimmed) {
       setError('Message cannot be empty.');
       return;
@@ -165,6 +340,11 @@ export const ChatPanel = memo(function ChatPanel({
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    await sendText(input);
   };
 
   return (
@@ -183,6 +363,21 @@ export const ChatPanel = memo(function ChatPanel({
             </div>
           ))
         )}
+      </div>
+
+      <div className="quick-chips" aria-label="Quick emoji reactions">
+        {QUICK_EMOJIS.map((emoji) => (
+          <button
+            key={emoji}
+            type="button"
+            className="btn btn-chip"
+            disabled={submitting}
+            onClick={() => void sendText(emoji)}
+            aria-label={`Send ${emoji} reaction`}
+          >
+            {emoji}
+          </button>
+        ))}
       </div>
 
       <form className="stack" onSubmit={handleSubmit}>
