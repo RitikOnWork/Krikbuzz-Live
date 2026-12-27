@@ -9,6 +9,7 @@ import {
 } from 'react';
 import type { PublicUser } from '@krikbuzz/shared';
 import {
+  fetchAiPrediction,
   fetchBalls,
   fetchCatchup,
   fetchChatHistory,
@@ -28,8 +29,9 @@ import { CommentaryCenter } from './components/CommentaryCenter';
 import { HeaderBar } from './components/HeaderBar';
 import { HeroScoreboard } from './components/HeroScoreboard';
 import { MatchStory } from './components/MatchStory';
-import { ChatPanel, LeaderboardPanel, PredictPanel } from './components/SidePanels';
+import { ChatPanel, LeaderboardPanel, PredictPanel, type SettledFanPrediction } from './components/SidePanels';
 import { ThisOverStrip } from './components/ThisOverStrip';
+import { YouVsAiCard } from './components/YouVsAiCard';
 import { useMatchSocket } from './hooks/useMatchSocket';
 
 type MobileTabId = 'live' | 'ask' | 'predict' | 'leaderboard' | 'chat';
@@ -66,8 +68,21 @@ export function App() {
     clearCatchup,
     leaderboard,
     chatMessages,
+    aiPrediction,
     setInitialData,
   } = useMatchSocket(MATCH_ID);
+
+  const [fanDuelInfo, setFanDuelInfo] = useState<{
+    predictedCurrent: boolean;
+    totalPoints: number;
+    lastSettled: SettledFanPrediction | null;
+    settledList: SettledFanPrediction[];
+  }>({
+    predictedCurrent: false,
+    totalPoints: 0,
+    lastSettled: null,
+    settledList: [],
+  });
 
   const [activeTab, setActiveTab] = useState<MobileTabId>('live');
   const [initialLoading, setInitialLoading] = useState(true);
@@ -120,11 +135,12 @@ export function App() {
       setInitialLoading(true);
       setInitialError(null);
       try {
-        const [matches, lb, chat, initialBalls] = await Promise.all([
+        const [matches, lb, chat, initialBalls, aiPred] = await Promise.all([
           fetchMatches(),
           fetchLeaderboard(MATCH_ID),
           fetchChatHistory(MATCH_ID),
           fetchBalls(MATCH_ID, 0),
+          fetchAiPrediction(MATCH_ID).catch(() => null),
         ]);
         if (cancelled) return;
         const demoMatch = matches.find((m) => m.id === MATCH_ID) ?? matches[0] ?? null;
@@ -133,6 +149,7 @@ export function App() {
           balls: initialBalls,
           leaderboard: lb,
           chatMessages: chat,
+          aiPrediction: aiPred,
         });
       } catch (err) {
         if (!cancelled) {
@@ -240,6 +257,27 @@ export function App() {
   const handleQuickPredict = useCallback(() => {
     setActiveTab('predict');
   }, []);
+
+  const handlePredsChange = useCallback(
+    (info: {
+      predictedCurrent: boolean;
+      totalPoints: number;
+      lastSettled: SettledFanPrediction | null;
+      settledList: SettledFanPrediction[];
+    }) => {
+      setFanDuelInfo(info);
+    },
+    [],
+  );
+
+  const aiWinStreak = useMemo(() => {
+    const lastAi = aiPrediction?.lastSettled;
+    if (!lastAi || lastAi.points === null) return 0;
+    const matchFan = fanDuelInfo.settledList.find(
+      (s) => s.gameNo === lastAi.gameNo && s.innings === lastAi.innings && s.over === lastAi.over,
+    );
+    return matchFan && matchFan.points > lastAi.points ? 1 : 0;
+  }, [aiPrediction?.lastSettled, fanDuelInfo.settledList]);
 
   const handleLogout = useCallback(() => {
     saveStoredAuth(null);
@@ -416,6 +454,16 @@ export function App() {
           }`}
         >
           <div className={activeTab === 'predict' ? 'stack' : 'desktop-only-sub'}>
+            <YouVsAiCard
+              aiState={aiPrediction}
+              targetGameNo={match?.currentGameNo ?? 1}
+              targetInnings={nextPredictTarget.innings}
+              targetOver={nextPredictTarget.over}
+              fanPredictedCurrent={fanDuelInfo.predictedCurrent}
+              fanTotalPoints={fanDuelInfo.totalPoints}
+              fanLastResult={fanDuelInfo.lastSettled}
+              winStreak={aiWinStreak}
+            />
             <PredictPanel
               matchId={MATCH_ID}
               token={token}
@@ -426,6 +474,7 @@ export function App() {
               targetInnings={nextPredictTarget.innings}
               targetOver={nextPredictTarget.over}
               onRequireAuth={handleRequireAuth}
+              onPredsChange={handlePredsChange}
             />
           </div>
           <div className={activeTab === 'leaderboard' ? 'stack' : 'desktop-only-sub'}>

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type {
+  AiPredictionState,
   BallRecord,
   ChatMessage,
   LeaderboardEntry,
@@ -19,11 +20,13 @@ export interface UseMatchSocketResult {
   clearCatchup: () => void;
   leaderboard: LeaderboardEntry[];
   chatMessages: ChatMessage[];
+  aiPrediction: AiPredictionState | null;
   setInitialData: (data: {
     match?: MatchSummary | null;
     balls?: BallRecord[];
     leaderboard?: LeaderboardEntry[];
     chatMessages?: ChatMessage[];
+    aiPrediction?: AiPredictionState | null;
   }) => void;
 }
 
@@ -90,6 +93,7 @@ export function useMatchSocket(matchId: string): UseMatchSocketResult {
   );
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [aiPrediction, setAiPrediction] = useState<AiPredictionState | null>(null);
   const [catchupSince, setCatchupSince] = useState<number | null>(null);
 
   const initialStoredSeqRef = useRef<number>(loadStoredLastSeq(matchId));
@@ -188,6 +192,8 @@ export function useMatchSocket(matchId: string): UseMatchSocketResult {
           setLastUpdatedAt(saveCachedScorecard(matchId, msg.match, ballsRef.current));
         } else if (msg.type === 'leaderboard') {
           setLeaderboard(msg.entries);
+        } else if (msg.type === 'ai_prediction') {
+          setAiPrediction(msg.state);
         } else if (msg.type === 'chat') {
           setChatMessages((prev) => {
             if (prev.some((m) => m.id === msg.message.id)) return prev;
@@ -253,6 +259,7 @@ export function useMatchSocket(matchId: string): UseMatchSocketResult {
     balls?: BallRecord[];
     leaderboard?: LeaderboardEntry[];
     chatMessages?: ChatMessage[];
+    aiPrediction?: AiPredictionState | null;
   }) => {
     if (data.balls !== undefined && data.balls.length > 0) {
       const sorted = [...data.balls].sort((a, b) => b.seq - a.seq);
@@ -290,6 +297,7 @@ export function useMatchSocket(matchId: string): UseMatchSocketResult {
     }
     if (data.leaderboard !== undefined) setLeaderboard(data.leaderboard);
     if (data.chatMessages !== undefined) setChatMessages(data.chatMessages);
+    if (data.aiPrediction !== undefined) setAiPrediction(data.aiPrediction);
   };
 
   return {
@@ -302,6 +310,7 @@ export function useMatchSocket(matchId: string): UseMatchSocketResult {
     clearCatchup: () => setCatchupSince(null),
     leaderboard,
     chatMessages,
+    aiPrediction,
     setInitialData,
   };
 }

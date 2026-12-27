@@ -1,5 +1,6 @@
 import type { BallInput, BallRecord, ExtraType, MatchState, MatchSummary } from '@krikbuzz/shared';
 import { pool } from '../db/pool.js';
+import { getAiPredictionState, scoreAiPredictions } from '../ai/beatAi.js';
 import { enqueueCommentary } from '../ai/commentary.js';
 import { generateInningsSummary } from '../ai/summary.js';
 import { AppError } from '../lib/errors.js';
@@ -202,6 +203,10 @@ export function ingestBall(
             [cutoffGameNo],
           );
           await client.query(
+            `DELETE FROM ai_predictions WHERE match_id = 'demo' AND game_no <= $1`,
+            [cutoffGameNo],
+          );
+          await client.query(
             `DELETE FROM games WHERE match_id = 'demo' AND game_no <= $1`,
             [cutoffGameNo],
           );
@@ -277,6 +282,13 @@ export function ingestBall(
           appliedBall.over,
           client,
         );
+        await scoreAiPredictions(
+          matchId,
+          appliedBall.gameNo,
+          appliedBall.innings,
+          appliedBall.over,
+          client,
+        );
       }
 
       await client.query('COMMIT');
@@ -310,8 +322,20 @@ export function ingestBall(
         });
       }
 
-      // Non-blocking AI commentary, innings summary & wicket push after commit and broadcast.
+      // Non-blocking AI commentary, innings summary, wicket push & Beat-the-AI next-over pick.
       enqueueCommentary(matchId, ball);
+      void getAiPredictionState(matchId)
+        .then((aiState) => {
+          if (aiState) {
+            broadcastMatchEvent(matchId, {
+              type: 'ai_prediction',
+              matchId,
+              serverTs: Date.now(),
+              state: aiState,
+            });
+          }
+        })
+        .catch(() => undefined);
       if (ball.isWicket) {
         void sendWicketPushNotifications(matchId, ball).catch((err) => {
           console.error('Wicket push failed:', err);

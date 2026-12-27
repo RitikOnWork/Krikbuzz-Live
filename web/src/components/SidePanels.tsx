@@ -31,6 +31,13 @@ interface StoredPrediction {
   bucket: PredictionBucket;
 }
 
+export interface SettledFanPrediction {
+  gameNo: number;
+  innings: number;
+  over: number;
+  points: number;
+}
+
 interface PredictPanelProps {
   matchId: string;
   token: string | null;
@@ -41,6 +48,12 @@ interface PredictPanelProps {
   targetInnings: number;
   targetOver: number;
   onRequireAuth: (reason: string, afterAuth: (newToken: string) => void) => void;
+  onPredsChange?: (info: {
+    predictedCurrent: boolean;
+    totalPoints: number;
+    lastSettled: SettledFanPrediction | null;
+    settledList: SettledFanPrediction[];
+  }) => void;
 }
 
 export const PredictPanel = memo(function PredictPanel({
@@ -53,6 +66,7 @@ export const PredictPanel = memo(function PredictPanel({
   targetInnings,
   targetOver,
   onRequireAuth,
+  onPredsChange,
 }: PredictPanelProps) {
   const [selectedBucket, setSelectedBucket] = useState<PredictionBucket>('6-10');
   const [submitting, setSubmitting] = useState(false);
@@ -117,6 +131,28 @@ export const PredictPanel = memo(function PredictPanel({
   const myPoints =
     myLbEntry?.points ??
     scoredHistory.filter((s) => s.settled).reduce((sum, s) => sum + s.points, 0);
+
+  useEffect(() => {
+    if (!onPredsChange) return;
+    const targetGame = match?.currentGameNo ?? 1;
+    const predictedCurrent = myPreds.some(
+      (p) => p.gameNo === targetGame && p.innings === targetInnings && p.over === targetOver,
+    );
+    const settledList: SettledFanPrediction[] = scoredHistory
+      .filter((s) => s.settled)
+      .map((s) => ({
+        gameNo: s.gameNo,
+        innings: s.innings,
+        over: s.over,
+        points: s.points,
+      }));
+    onPredsChange({
+      predictedCurrent,
+      totalPoints: myPoints,
+      lastSettled: settledList[settledList.length - 1] ?? null,
+      settledList,
+    });
+  }, [myPreds, scoredHistory, myPoints, targetInnings, targetOver, match?.currentGameNo, onPredsChange]);
 
   useEffect(() => {
     if (myRank !== null && prevRankRef.current !== null && myRank < prevRankRef.current) {

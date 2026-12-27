@@ -196,6 +196,30 @@ export const CatchupResponseSchema = z.object({
 });
 export type CatchupResponse = z.infer<typeof CatchupResponseSchema>;
 
+export const AiPredictionRecordSchema = z.object({
+  matchId: z.string(),
+  gameNo: z.number().int(),
+  innings: z.number().int(),
+  over: z.number().int(),
+  bucket: PredictionBucketSchema,
+  confidences: z.object({
+    '0-5': z.number().int(),
+    '6-10': z.number().int(),
+    '11+': z.number().int(),
+  }),
+  reason: z.string(),
+  points: z.number().int().nullable(),
+  actualRuns: z.number().int().nullable(),
+});
+export type AiPredictionRecord = z.infer<typeof AiPredictionRecordSchema>;
+
+export const AiPredictionStateSchema = z.object({
+  current: AiPredictionRecordSchema.nullable(),
+  lastSettled: AiPredictionRecordSchema.nullable(),
+  aiTotalPoints: z.number().int(),
+});
+export type AiPredictionState = z.infer<typeof AiPredictionStateSchema>;
+
 export type WsEvent =
   | {
       type: 'ball';
@@ -228,4 +252,10 @@ export type WsEvent =
       matchId: string;
       serverTs: number;
       entries: LeaderboardEntry[];
+    }
+  | {
+      type: 'ai_prediction';
+      matchId: string;
+      serverTs: number;
+      state: AiPredictionState;
     };

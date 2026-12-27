@@ -973,3 +973,52 @@ body {
   font-size: 0.68rem;
   font-weight: 800;
 }
+
+/* You vs AI Card */
+.vs-scoreboard {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.conf-row {
+  display: grid;
+  grid-template-columns: 2.5rem 1fr 2.5rem;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.78rem;
+}
+
+.conf-label {
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.conf-bar-track {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--surface-alt);
+  overflow: hidden;
+}
+
+.conf-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--info);
+}
+
+.conf-bar-top {
+  background: var(--lime);
+}
+
+.conf-pct {
+  text-align: right;
+  font-weight: 700;
+  color: var(--dim);
+}
+
+.alert-info {
+  background: var(--surface-alt);
+  color: var(--muted);
+  border: 1px solid var(--border);
+}

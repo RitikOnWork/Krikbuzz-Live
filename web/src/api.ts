@@ -1,4 +1,5 @@
 import type {
+  AiPredictionState,
   AuthResponse,
   BallRecord,
   CatchupResponse,
@@ -198,5 +199,11 @@ export async function unsubscribeWicketPush(token: string, endpoint: string): Pr
 export async function fetchCatchup(matchId: string, since: number): Promise<CatchupResponse> {
   return requestJson<CatchupResponse>(
     `/api/matches/${encodeURIComponent(matchId)}/catchup?since=${since}`,
+  );
+}
+
+export async function fetchAiPrediction(matchId: string): Promise<AiPredictionState> {
+  return requestJson<AiPredictionState>(
+    `/api/matches/${encodeURIComponent(matchId)}/ai-prediction`,
   );
 }

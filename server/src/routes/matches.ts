@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { AskBodySchema, BallInputSchema, ChatBodySchema, PredictionBodySchema, type ChatMessage } from '@krikbuzz/shared';
 import { answerMatchQuestion, checkAskRateLimit } from '../ai/ask.js';
+import { getAiPredictionState } from '../ai/beatAi.js';
 import { generateCatchup } from '../ai/catchup.js';
 import { moderateChatMessage, sanitizeChatText } from '../chat/moderation.js';
 import { checkChatRateLimit } from '../chat/rateLimit.js';
@@ -201,6 +202,19 @@ matchesRouter.get('/:id/leaderboard', async (req, res, next) => {
 
     const leaderboard = await getLeaderboard(id);
     res.status(200).json({ leaderboard });
+  } catch (err) {
+    next(err);
+  }
+});
+
+matchesRouter.get('/:id/ai-prediction', async (req, res, next) => {
+  try {
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const aiState = await getAiPredictionState(id);
+    if (!aiState) {
+      throw new AppError(404, 'MATCH_NOT_FOUND', `Match '${id}' not found`);
+    }
+    res.status(200).json(aiState);
   } catch (err) {
     next(err);
   }
