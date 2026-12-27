@@ -1,0 +1,117 @@
+import { memo } from 'react';
+import type { BallRecord } from '@krikbuzz/shared';
+
+interface CommentaryCenterProps {
+  balls: BallRecord[];
+  initialLoading: boolean;
+  initialError: string | null;
+  catchupSummary: { summary: string; missedBalls: number } | null;
+  onDismissCatchup: () => void;
+}
+
+function formatShortBall(ball: BallRecord): string {
+  if (ball.isWicket) return 'W';
+  if (ball.extraType === 'wide') return `${ball.runsExtras}wd`;
+  if (ball.extraType === 'noball') return `${ball.totalRuns}nb`;
+  if (ball.extraType === 'bye') return `${ball.runsExtras}b`;
+  if (ball.extraType === 'legbye') return `${ball.runsExtras}lb`;
+  return String(ball.runsBatter);
+}
+
+function getBallStyleClass(ball: BallRecord): string {
+  if (ball.isWicket) return 'ball-wicket';
+  if (ball.runsBatter === 6) return 'ball-six';
+  if (ball.runsBatter === 4) return 'ball-four';
+  return '';
+}
+
+export const CommentaryCenter = memo(function CommentaryCenter({
+  balls,
+  initialLoading,
+  initialError,
+  catchupSummary,
+  onDismissCatchup,
+}: CommentaryCenterProps) {
+  const latest = balls[0] ?? null;
+  const older = balls.slice(1);
+
+  return (
+    <div className="stack">
+      {catchupSummary && (
+        <section
+          className="card stack"
+          style={{ borderColor: '#38bdf8' }}
+          role="region"
+          aria-label="Catch me up summary"
+        >
+          <div className="section-header" style={{ marginBottom: 0 }}>
+            <h2 className="section-title">
+              Catch Me Up ({catchupSummary.missedBalls} balls missed)
+            </h2>
+            <button
+              type="button"
+              className="btn"
+              onClick={onDismissCatchup}
+              aria-label="Dismiss catch me up summary"
+            >
+              Dismiss
+            </button>
+          </div>
+          <p className="ball-text" style={{ margin: 0 }}>
+            {catchupSummary.summary}
+          </p>
+        </section>
+      )}
+
+      <section className="card featured-commentary" aria-label="Latest AI commentary">
+        <div className="section-header">
+          <h2 className="section-title">Latest Delivery</h2>
+          <span className="ai-badge">AI commentary</span>
+        </div>
+
+        {initialLoading && !latest ? (
+          <p className="ball-meta">Loading live commentary…</p>
+        ) : initialError && !latest ? (
+          <div className="alert alert-error" role="alert">
+            {initialError}
+          </div>
+        ) : !latest ? (
+          <p className="ball-meta">Waiting for the next delivery…</p>
+        ) : (
+          <>
+            <p className="ball-meta">
+              <strong>
+                Ov {latest.over}.{latest.ballInOver}
+              </strong>{' '}
+              • {latest.bowler} to {latest.batsman}
+            </p>
+            <p className={`featured-line ${latest.commentary ? '' : 'writing-state'}`}>
+              {latest.commentary ?? 'writing...'}
+            </p>
+          </>
+        )}
+      </section>
+
+      <section className="stack" aria-label="Ball-by-ball commentary feed">
+        {older.map((b) => (
+          <article key={b.seq} className="card commentary-item">
+            <span className={`over-ball-circle ${getBallStyleClass(b)}`}>
+              {formatShortBall(b)}
+            </span>
+            <div>
+              <p className="ball-meta">
+                <strong>
+                  Ov {b.over}.{b.ballInOver}
+                </strong>{' '}
+                • {b.bowler} to {b.batsman}
+              </p>
+              <p className={`ball-text ${b.commentary ? '' : 'writing-state'}`}>
+                {b.commentary ?? 'writing...'}
+              </p>
+            </div>
+          </article>
+        ))}
+      </section>
+    </div>
+  );
+});
