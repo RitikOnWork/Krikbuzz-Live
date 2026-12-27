@@ -61,6 +61,13 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   return outputArray;
 }
 
+function getBallClass(ball: BallRecord, prefix: 'ball-badge' | 'mini-ball'): string {
+  if (ball.isWicket) return `${prefix}-wicket`;
+  if (ball.runsBatter === 6) return `${prefix}-six`;
+  if (ball.runsBatter === 4) return `${prefix}-four`;
+  return '';
+}
+
 function formatBallBadge(ball: BallRecord): string {
   if (ball.isWicket) return 'W';
   if (ball.extraType === 'wide') return `${ball.runsExtras}wd`;
@@ -435,7 +442,10 @@ export function App() {
   return (
     <div className="app-shell">
       <header className="top-header">
-        <h1 className="brand">Krikbuzz Live</h1>
+        <div className="brand-wrap">
+          <span className="brand-dot" aria-hidden="true" />
+          <h1 className="brand">Krikbuzz Live</h1>
+        </div>
         <div className="auth-controls">
           {auth ? (
             <>
@@ -475,6 +485,11 @@ export function App() {
         <div className="score-header-row">
           <p className="match-title">
             {match ? `${match.teamA} vs ${match.teamB}` : 'Loading match…'}
+            {match && (
+              <span className="game-pill">
+                G{match.currentGameNo} • Inn {match.currentInnings}
+              </span>
+            )}
           </p>
           <span className={`conn-badge ${statusClass}`} data-testid="connection-status">
             {status}
@@ -486,19 +501,33 @@ export function App() {
             {match ? `${match.runs}/${match.wickets}` : '—/—'}
           </div>
           <div className="score-meta">
-            <span>
-              Overs: <strong>{completedOvers}.{ballsInOver}</strong>
+            <span className="stat-chip">
+              Overs <strong>{completedOvers}.{ballsInOver}</strong>
             </span>
-            <span>
-              RR: <strong>{runRate}</strong>
+            <span className="stat-chip">
+              CRR <strong>{runRate}</strong>
             </span>
             {match?.target !== null && match?.target !== undefined && (
-              <span>
-                Target: <strong>{match.target}</strong>
+              <span className="stat-chip">
+                Target <strong>{match.target}</strong>
               </span>
             )}
           </div>
         </div>
+        {balls.length > 0 && (
+          <div className="recent-balls-strip" aria-label="Recent deliveries">
+            <span className="recent-label">Recent:</span>
+            {balls.slice(0, 6).reverse().map((b) => (
+              <span
+                key={`recent-${b.seq}`}
+                className={`mini-ball ${getBallClass(b, 'mini-ball')}`}
+                title={`Ov ${b.over}.${b.ballInOver}: ${b.batsman}`}
+              >
+                {formatBallBadge(b)}
+              </span>
+            ))}
+          </div>
+        )}
         {vapidKey && (
           <div style={{ marginTop: '0.45rem', display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
             <button
@@ -608,15 +637,7 @@ export function App() {
             ) : (
               balls.map((b) => (
                 <article key={b.seq} className="card ball-card">
-                  <span
-                    className={`ball-badge ${
-                      b.isWicket
-                        ? 'ball-badge-wicket'
-                        : b.runsBatter === 4 || b.runsBatter === 6
-                          ? 'ball-badge-boundary'
-                          : ''
-                    }`}
-                  >
+                  <span className={`ball-badge ${getBallClass(b, 'ball-badge')}`}>
                     {formatBallBadge(b)}
                   </span>
                   <div>
@@ -666,7 +687,8 @@ export function App() {
                     aria-pressed={selectedBucket === bucket}
                     onClick={() => setSelectedBucket(bucket)}
                   >
-                    {bucket}
+                    <span>{bucket}</span>
+                    <span className="bucket-sub">runs</span>
                   </button>
                 ))}
               </div>
@@ -717,7 +739,11 @@ export function App() {
                   <tbody>
                     {leaderboard.map((entry) => (
                       <tr key={entry.userId}>
-                        <td>#{entry.rank}</td>
+                        <td>
+                          <span className={`rank-badge ${entry.rank === 1 ? 'rank-1' : ''}`}>
+                            #{entry.rank}
+                          </span>
+                        </td>
                         <td>{entry.name}</td>
                         <td>{entry.points}</td>
                         <td>{entry.correctCount}</td>
@@ -755,9 +781,12 @@ export function App() {
 
             <form className="card stack" onSubmit={handleChatSubmit}>
               <div className="form-field">
-                <label htmlFor="chat-input" className="form-label">
-                  Message (max 300 chars)
-                </label>
+                <div className="form-label-row">
+                  <label htmlFor="chat-input" className="form-label">
+                    Message
+                  </label>
+                  <span className="ball-meta">{chatInput.length}/300</span>
+                </div>
                 <input
                   id="chat-input"
                   type="text"
@@ -804,6 +833,24 @@ export function App() {
                   onChange={(e) => setAskInput(e.target.value)}
                   placeholder="e.g. Who is the top scorer?"
                 />
+              </div>
+
+              <div className="quick-chips" aria-label="Quick questions">
+                {['Who is the top scorer?', 'What is the run rate?', 'Who is the best bowler?'].map(
+                  (q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      className="btn btn-chip"
+                      onClick={() => {
+                        setAskInput(q);
+                        void submitAskQuery(q);
+                      }}
+                    >
+                      {q}
+                    </button>
+                  ),
+                )}
               </div>
 
               {askError && (
