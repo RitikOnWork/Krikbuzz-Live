@@ -25,7 +25,6 @@ export const BigMomentOverlay = memo(function BigMomentOverlay({
   useEffect(() => {
     if (!latestBall) return;
 
-    // Skip initial historical ball hydration; only trigger on newly arriving balls.
     if (lastSeenSeqRef.current === null) {
       lastSeenSeqRef.current = latestBall.seq;
       return;
@@ -34,6 +33,12 @@ export const BigMomentOverlay = memo(function BigMomentOverlay({
       return;
     }
     lastSeenSeqRef.current = latestBall.seq;
+
+    // Never replay celebrations for historical/missed balls on reconnect.
+    const ageMs = Date.now() - Date.parse(latestBall.createdAt);
+    if (Number.isFinite(ageMs) && ageMs > 8000) {
+      return;
+    }
 
     let next: MomentState = null;
     if (latestBall.isWicket) {
@@ -74,7 +79,11 @@ export const BigMomentOverlay = memo(function BigMomentOverlay({
         <div key={`six-${moment.seq}`} className="moment-six-stage">
           <div className="moment-six-text">SIX!</div>
           {CONFETTI_PIECES.map((i) => (
-            <span key={i} className={`confetti-piece confetti-${i % 4}`} style={{ left: `${8 + i * 7.8}%` }} />
+            <span
+              key={i}
+              className={`confetti-piece confetti-${i % 4}`}
+              style={{ left: `${8 + i * 7.8}%` }}
+            />
           ))}
         </div>
       )}

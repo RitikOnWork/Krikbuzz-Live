@@ -4,7 +4,11 @@ import type { BallRecord } from '@krikbuzz/shared';
 interface CommentaryCenterProps {
   balls: BallRecord[];
   initialLoading: boolean;
+  slowWakeup: boolean;
   initialError: string | null;
+  onRetryInitial: () => void;
+  showFirstVisitHint: boolean;
+  onDismissHint: () => void;
   catchupSummary: { summary: string; missedBalls: number } | null;
   onDismissCatchup: () => void;
 }
@@ -28,7 +32,11 @@ function getBallStyleClass(ball: BallRecord): string {
 export const CommentaryCenter = memo(function CommentaryCenter({
   balls,
   initialLoading,
+  slowWakeup,
   initialError,
+  onRetryInitial,
+  showFirstVisitHint,
+  onDismissHint,
   catchupSummary,
   onDismissCatchup,
 }: CommentaryCenterProps) {
@@ -37,6 +45,27 @@ export const CommentaryCenter = memo(function CommentaryCenter({
 
   return (
     <div className="stack">
+      {showFirstVisitHint && (
+        <aside className="card stack" style={{ borderColor: '#a3e635' }} aria-label="How to play">
+          <div className="section-header" style={{ marginBottom: 0 }}>
+            <h2 className="section-title">How to Play</h2>
+            <button
+              type="button"
+              className="btn"
+              onClick={onDismissHint}
+              aria-label="Dismiss how to play hint"
+            >
+              Got it
+            </button>
+          </div>
+          <p className="ball-text" style={{ margin: 0 }}>
+            Predict the next over&apos;s runs (<strong>0–5</strong>, <strong>6–10</strong>, or{' '}
+            <strong>11+</strong>) before it starts — earn <strong>10 pts</strong> for exact and{' '}
+            <strong>3 pts</strong> if adjacent!
+          </p>
+        </aside>
+      )}
+
       {catchupSummary && (
         <section
           className="card stack"
@@ -70,13 +99,22 @@ export const CommentaryCenter = memo(function CommentaryCenter({
         </div>
 
         {initialLoading && !latest ? (
-          <p className="ball-meta">Loading live commentary…</p>
+          <p className="featured-line writing-state">
+            {slowWakeup
+              ? 'Waking up live match server (cold start can take ~15s)…'
+              : 'Loading live commentary…'}
+          </p>
         ) : initialError && !latest ? (
-          <div className="alert alert-error" role="alert">
-            {initialError}
+          <div className="stack">
+            <div className="alert alert-error" role="alert">
+              {initialError}
+            </div>
+            <button type="button" className="btn" onClick={onRetryInitial}>
+              Retry
+            </button>
           </div>
         ) : !latest ? (
-          <p className="ball-meta">Waiting for the next delivery…</p>
+          <p className="featured-line">Waiting for the next delivery…</p>
         ) : (
           <>
             <p className="ball-meta">

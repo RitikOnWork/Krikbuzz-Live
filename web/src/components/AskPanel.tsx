@@ -4,6 +4,7 @@ import { askMatchQuestion } from '../api';
 interface AskPanelProps {
   matchId: string;
   token: string | null;
+  onRequireAuth: (reason: string, afterAuth: (newToken: string) => void) => void;
 }
 
 type SpeechRecognitionLike = {
@@ -25,7 +26,11 @@ function getSpeechRecognitionCtor(): (new () => SpeechRecognitionLike) | null {
 
 const SUGGESTIONS = ['Top scorer?', 'Best bowler?', 'Last over?'];
 
-export const AskPanel = memo(function AskPanel({ matchId, token }: AskPanelProps) {
+export const AskPanel = memo(function AskPanel({
+  matchId,
+  token,
+  onRequireAuth,
+}: AskPanelProps) {
   const [input, setInput] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -33,12 +38,8 @@ export const AskPanel = memo(function AskPanel({ matchId, token }: AskPanelProps
   const [listening, setListening] = useState(false);
   const speechCtor = getSpeechRecognitionCtor();
 
-  const submitQuestion = async (questionText: string) => {
+  const submitQuestionWithToken = async (questionText: string, authToken: string) => {
     setError(null);
-    if (!token) {
-      setError('Please log in to ask the match (401).');
-      return;
-    }
     const trimmed = questionText.trim();
     if (!trimmed) {
       setError('Please enter a question.');
@@ -46,7 +47,7 @@ export const AskPanel = memo(function AskPanel({ matchId, token }: AskPanelProps
     }
     setSubmitting(true);
     try {
-      const answer = await askMatchQuestion(matchId, token, trimmed);
+      const answer = await askMatchQuestion(matchId, authToken, trimmed);
       setHistory((prev) => [...prev, { id: Date.now(), q: trimmed, a: answer }]);
       setInput('');
     } catch (err) {
@@ -54,6 +55,21 @@ export const AskPanel = memo(function AskPanel({ matchId, token }: AskPanelProps
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const submitQuestion = async (questionText: string) => {
+    const trimmed = questionText.trim();
+    if (!trimmed) {
+      setError('Please enter a question.');
+      return;
+    }
+    if (!token) {
+      onRequireAuth('Log in to ask the match', (newToken) => {
+        void submitQuestionWithToken(trimmed, newToken);
+      });
+      return;
+    }
+    await submitQuestionWithToken(trimmed, token);
   };
 
   const handleSubmit = async (e: FormEvent) => {

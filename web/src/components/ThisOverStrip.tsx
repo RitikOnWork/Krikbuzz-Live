@@ -5,6 +5,7 @@ interface ThisOverStripProps {
   match: MatchSummary | null;
   balls: BallRecord[];
   latestBall: BallRecord | null;
+  onQuickPredict?: () => void;
 }
 
 function formatShortBall(ball: BallRecord): string {
@@ -27,6 +28,7 @@ export const ThisOverStrip = memo(function ThisOverStrip({
   match,
   balls,
   latestBall,
+  onQuickPredict,
 }: ThisOverStripProps) {
   const [banner, setBanner] = useState<{ kind: 'wicket' | 'six' | 'four'; text: string } | null>(
     null,
@@ -34,6 +36,10 @@ export const ThisOverStrip = memo(function ThisOverStrip({
 
   useEffect(() => {
     if (!latestBall) return;
+    const ageMs = Date.now() - Date.parse(latestBall.createdAt);
+    if (Number.isFinite(ageMs) && ageMs > 8000) {
+      return;
+    }
     if (latestBall.isWicket) {
       setBanner({
         kind: 'wicket',
@@ -48,7 +54,7 @@ export const ThisOverStrip = memo(function ThisOverStrip({
       return;
     }
 
-    const timer = window.setTimeout(() => setBanner(null), 2800);
+    const timer = window.setTimeout(() => setBanner(null), 2600);
     return () => window.clearTimeout(timer);
   }, [latestBall?.seq]);
 
@@ -65,24 +71,33 @@ export const ThisOverStrip = memo(function ThisOverStrip({
 
   return (
     <section className="this-over-section" aria-label="This over deliveries">
-      <div className="this-over-row">
-        <span className="this-over-label">
-          Over {match ? match.currentOver : 1}
-        </span>
-        {overBalls.length === 0 ? (
-          <span className="ball-meta">Waiting for first ball…</span>
-        ) : (
-          overBalls.map((b, idx) => (
-            <span
-              key={b.seq}
-              className={`over-ball-circle ${getBallStyleClass(b)} ${
-                idx === overBalls.length - 1 ? 'over-ball-new' : ''
-              }`}
-              title={`Ov ${b.over}.${b.ballInOver}: ${b.batsman} off ${b.bowler}`}
-            >
-              {formatShortBall(b)}
-            </span>
-          ))
+      <div className="this-over-bar">
+        <div className="this-over-row">
+          <span className="this-over-label">Over {match ? match.currentOver : 1}</span>
+          {overBalls.length === 0 ? (
+            <span className="ball-meta">Waiting for first ball…</span>
+          ) : (
+            overBalls.map((b, idx) => (
+              <span
+                key={b.seq}
+                className={`over-ball-circle ${getBallStyleClass(b)} ${
+                  idx === overBalls.length - 1 ? 'over-ball-new' : ''
+                }`}
+                title={`Ov ${b.over}.${b.ballInOver}: ${b.batsman} off ${b.bowler}`}
+              >
+                {formatShortBall(b)}
+              </span>
+            ))
+          )}
+        </div>
+        {onQuickPredict && (
+          <button
+            type="button"
+            className="btn btn-primary btn-chip mobile-predict-cta"
+            onClick={onQuickPredict}
+          >
+            Predict Over
+          </button>
         )}
       </div>
 

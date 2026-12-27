@@ -341,11 +341,20 @@ body {
   color: var(--lime);
 }
 
-/* This-over strip & event banner */
+/* This-over strip & event banner (overlay so zero layout jump) */
 .this-over-section {
+  position: relative;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
   padding: 0.65rem 1rem;
+}
+
+.this-over-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
 }
 
 .this-over-row {
@@ -401,13 +410,20 @@ body {
 }
 
 .event-banner {
-  margin-top: 0.55rem;
+  position: absolute;
+  left: 1rem;
+  right: 1rem;
+  top: 100%;
+  margin-top: 0.35rem;
+  z-index: 25;
   padding: 0.5rem 0.85rem;
   border-radius: 0.55rem;
   font-weight: 800;
   font-size: 0.92rem;
   text-align: center;
   letter-spacing: 0.02em;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
 }
 
 .event-banner-wicket {
@@ -491,7 +507,8 @@ body {
 
 .featured-line {
   margin: 0.45rem 0 0;
-  font-size: 1.18rem;
+  min-height: 3.1em;
+  font-size: 1.15rem;
   font-weight: 600;
   line-height: 1.45;
   color: var(--text);
@@ -719,6 +736,10 @@ body {
 }
 
 @media (min-width: 1024px) {
+  .mobile-predict-cta {
+    display: none;
+  }
+
   .desktop-only-sub {
     display: flex;
     flex-direction: column;

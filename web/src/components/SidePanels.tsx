@@ -40,6 +40,7 @@ interface PredictPanelProps {
   leaderboard: LeaderboardEntry[];
   targetInnings: number;
   targetOver: number;
+  onRequireAuth: (reason: string, afterAuth: (newToken: string) => void) => void;
 }
 
 export const PredictPanel = memo(function PredictPanel({
@@ -51,6 +52,7 @@ export const PredictPanel = memo(function PredictPanel({
   leaderboard,
   targetInnings,
   targetOver,
+  onRequireAuth,
 }: PredictPanelProps) {
   const [selectedBucket, setSelectedBucket] = useState<PredictionBucket>('6-10');
   const [submitting, setSubmitting] = useState(false);
@@ -126,16 +128,11 @@ export const PredictPanel = memo(function PredictPanel({
     prevRankRef.current = myRank;
   }, [myRank]);
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
+  const submitWithToken = async (authToken: string) => {
     setMessage(null);
-    if (!token) {
-      setMessage({ type: 'error', text: 'Please log in to submit a prediction (401).' });
-      return;
-    }
     setSubmitting(true);
     try {
-      await submitPrediction(matchId, token, {
+      await submitPrediction(matchId, authToken, {
         innings: targetInnings,
         over: targetOver,
         bucket: selectedBucket,
@@ -161,6 +158,18 @@ export const PredictPanel = memo(function PredictPanel({
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setMessage(null);
+    if (!token) {
+      onRequireAuth('Log in to lock your over prediction', (newToken) => {
+        void submitWithToken(newToken);
+      });
+      return;
+    }
+    await submitWithToken(token);
   };
 
   const handleShare = async () => {
@@ -306,6 +315,7 @@ interface ChatPanelProps {
   token: string | null;
   messages: ChatMessage[];
   loading: boolean;
+  onRequireAuth: (reason: string, afterAuth: (newToken: string) => void) => void;
 }
 
 const QUICK_EMOJIS = ['🔥', '🏏', '👏', '😮', '🎉'];
@@ -315,31 +325,39 @@ export const ChatPanel = memo(function ChatPanel({
   token,
   messages,
   loading,
+  onRequireAuth,
 }: ChatPanelProps) {
   const [input, setInput] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const sendText = async (textToSend: string) => {
+  const sendWithToken = async (trimmed: string, authToken: string) => {
     setError(null);
-    if (!token) {
-      setError('Please log in to join fan chat (401).');
-      return;
-    }
-    const trimmed = textToSend.trim();
-    if (!trimmed) {
-      setError('Message cannot be empty.');
-      return;
-    }
     setSubmitting(true);
     try {
-      await postChatMessage(matchId, token, trimmed);
+      await postChatMessage(matchId, authToken, trimmed);
       setInput('');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to send message.');
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const sendText = async (textToSend: string) => {
+    setError(null);
+    const trimmed = textToSend.trim();
+    if (!trimmed) {
+      setError('Message cannot be empty.');
+      return;
+    }
+    if (!token) {
+      onRequireAuth('Log in to join fan chat', (newToken) => {
+        void sendWithToken(trimmed, newToken);
+      });
+      return;
+    }
+    await sendWithToken(trimmed, token);
   };
 
   const handleSubmit = async (e: FormEvent) => {

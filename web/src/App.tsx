@@ -71,17 +71,29 @@ export function App() {
 
   const [activeTab, setActiveTab] = useState<MobileTabId>('live');
   const [initialLoading, setInitialLoading] = useState(true);
+  const [slowWakeup, setSlowWakeup] = useState(false);
   const [initialError, setInitialError] = useState<string | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
 
   const [auth, setAuth] = useState<{ token: string; user: PublicUser } | null>(() =>
     loadStoredAuth(),
   );
   const [authMode, setAuthMode] = useState<'login' | 'signup' | null>(null);
+  const [authReason, setAuthReason] = useState<string | null>(null);
+  const pendingActionRef = useRef<((newToken: string) => void) | null>(null);
   const [authEmail, setAuthEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
   const [authName, setAuthName] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
   const [authSubmitting, setAuthSubmitting] = useState(false);
+
+  const [showFirstVisitHint, setShowFirstVisitHint] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('krikbuzz_hint_seen') !== '1';
+    } catch {
+      return false;
+    }
+  });
 
   const [catchupSummary, setCatchupSummary] = useState<{
     summary: string;
@@ -99,6 +111,11 @@ export function App() {
 
   useEffect(() => {
     let cancelled = false;
+    setSlowWakeup(false);
+    const slowTimer = window.setTimeout(() => {
+      if (!cancelled) setSlowWakeup(true);
+    }, 4000);
+
     async function loadInitial() {
       setInitialLoading(true);
       setInitialError(null);
@@ -122,14 +139,16 @@ export function App() {
           setInitialError(err instanceof Error ? err.message : 'Failed to load match data.');
         }
       } finally {
+        window.clearTimeout(slowTimer);
         if (!cancelled) setInitialLoading(false);
       }
     }
     void loadInitial();
     return () => {
       cancelled = true;
+      window.clearTimeout(slowTimer);
     };
-  }, []);
+  }, [reloadTick]);
 
   useEffect(() => {
     if (catchupSince === null) return;
@@ -194,7 +213,32 @@ export function App() {
 
   const handleOpenAuth = useCallback((mode: 'login' | 'signup') => {
     setAuthError(null);
+    setAuthReason(null);
+    pendingActionRef.current = null;
     setAuthMode(mode);
+  }, []);
+
+  const handleRequireAuth = useCallback(
+    (reason: string, afterAuth: (newToken: string) => void) => {
+      setAuthError(null);
+      setAuthReason(reason);
+      pendingActionRef.current = afterAuth;
+      setAuthMode('login');
+    },
+    [],
+  );
+
+  const handleDismissHint = useCallback(() => {
+    setShowFirstVisitHint(false);
+    try {
+      localStorage.setItem('krikbuzz_hint_seen', '1');
+    } catch {
+      // Ignore
+    }
+  }, []);
+
+  const handleQuickPredict = useCallback(() => {
+    setActiveTab('predict');
   }, []);
 
   const handleLogout = useCallback(() => {
@@ -264,9 +308,15 @@ export function App() {
       saveStoredAuth(res);
       setAuth(res);
       setAuthMode(null);
+      setAuthReason(null);
       setAuthEmail('');
       setAuthPassword('');
       setAuthName('');
+      const pending = pendingActionRef.current;
+      pendingActionRef.current = null;
+      if (pending) {
+        pending(res.token);
+      }
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Authentication failed.');
     } finally {
@@ -318,7 +368,12 @@ export function App() {
         lastUpdatedAt={lastUpdatedAt}
       />
 
-      <ThisOverStrip match={match} balls={balls} latestBall={latestBall} />
+      <ThisOverStrip
+        match={match}
+        balls={balls}
+        latestBall={latestBall}
+        onQuickPredict={handleQuickPredict}
+      />
 
       <main className="dashboard-grid">
         {/* Left Column on Desktop / Ask AI Tab on Mobile */}
@@ -328,7 +383,7 @@ export function App() {
           role="region"
           aria-label="Ask the match"
         >
-          <AskPanel matchId={MATCH_ID} token={token} />
+          <AskPanel matchId={MATCH_ID} token={token} onRequireAuth={handleRequireAuth} />
         </div>
 
         {/* Center Column on Desktop / Live AI Tab on Mobile */}
@@ -341,7 +396,11 @@ export function App() {
           <CommentaryCenter
             balls={balls}
             initialLoading={initialLoading}
+            slowWakeup={slowWakeup}
             initialError={initialError}
+            onRetryInitial={() => setReloadTick((t) => t + 1)}
+            showFirstVisitHint={showFirstVisitHint}
+            onDismissHint={handleDismissHint}
             catchupSummary={catchupSummary}
             onDismissCatchup={handleDismissCatchup}
           />
@@ -366,6 +425,7 @@ export function App() {
               leaderboard={leaderboard}
               targetInnings={nextPredictTarget.innings}
               targetOver={nextPredictTarget.over}
+              onRequireAuth={handleRequireAuth}
             />
           </div>
           <div className={activeTab === 'leaderboard' ? 'stack' : 'desktop-only-sub'}>
@@ -377,6 +437,7 @@ export function App() {
               token={token}
               messages={chatMessages}
               loading={initialLoading}
+              onRequireAuth={handleRequireAuth}
             />
           </div>
         </div>
@@ -427,10 +488,32 @@ export function App() {
               <button
                 type="button"
                 className="btn"
-                onClick={() => setAuthMode(null)}
+                onClick={() => {
+                  pendingActionRef.current = null;
+                  setAuthMode(null);
+                }}
                 aria-label="Close dialog"
               >
                 Close
+              </button>
+            </div>
+
+            {authReason && <p className="ball-meta">{authReason}</p>}
+
+            <div style={{ display: 'flex', gap: '0.45rem' }}>
+              <button
+                type="button"
+                className={`btn btn-chip ${authMode === 'login' ? 'btn-primary' : ''}`}
+                onClick={() => setAuthMode('login')}
+              >
+                Log in
+              </button>
+              <button
+                type="button"
+                className={`btn btn-chip ${authMode === 'signup' ? 'btn-primary' : ''}`}
+                onClick={() => setAuthMode('signup')}
+              >
+                Sign up
               </button>
             </div>
 
